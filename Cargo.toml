@@ -1,6 +1,6 @@
 [package]
 name = "fluxpeer-desktop"
-version = "0.9.0-beta.1"
+version = "0.9.0-beta.2"
 edition = "2024"
 license = "AGPL-3.0-or-later"
 description = "fluxpeer desktop client — iced GUI over the local daemon control API"
