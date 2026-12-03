@@ -348,34 +348,22 @@ fn theme_of(app: &App) -> Theme {
     }
 }
 
-/// UI font with CJK coverage (iced's default font has no CJK glyphs, so CJK text
-/// renders as mojibake). Uses the platform's system CJK family (also covers Latin).
+/// Use `Font::DEFAULT` (`Family::SansSerif`) so `cosmic-text` performs full OS
+/// font fallback across Latin, CJK, Georgian (`ქართული`), Korean (`한국어`),
+/// Arabic (`العربية`), and Cyrillic. Pinning a single named font like `PingFang SC`
+/// drops scripts outside that font's glyph table.
 fn ui_font() -> Font {
-    #[cfg(target_os = "macos")]
-    {
-        Font::with_name("PingFang SC")
-    }
-    #[cfg(target_os = "windows")]
-    {
-        Font::with_name("Microsoft YaHei")
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        Font::with_name("Noto Sans CJK SC")
-    }
+    Font::DEFAULT
 }
 
 fn bold() -> Font {
     Font { weight: iced::font::Weight::Semibold, ..ui_font() }
 }
 
-/// Font for a rendered DATA VALUE. Monospace (Menlo/Consolas) is used for keys,
-/// IPs, hashes and numbers — but `Font::MONOSPACE` has NO CJK glyphs, so any value
-/// containing CJK (e.g. localized "never"/tunnel-mode text) renders as mojibake.
-/// Fall back to the CJK-capable UI font for those. (Arrows are < U+2E80 and stay
-/// monospace.)
+/// Font for a rendered DATA VALUE. Monospace is used for ASCII keys/IPs/numbers;
+/// any non-ASCII localized value falls back to `ui_font()` for full script coverage.
 fn vfont(s: &str) -> Font {
-    if s.chars().any(|c| c >= '\u{2e80}') {
+    if !s.is_ascii() {
         ui_font()
     } else {
         Font::MONOSPACE
@@ -545,7 +533,7 @@ fn main() -> iced::Result {
         .theme(theme_of)
         .default_font(ui_font())
         .window(iced::window::Settings {
-            size: iced::Size::new(900.0, 600.0),
+            size: iced::Size::new(960.0, 620.0),
             exit_on_close_request: false, // closing hides to the tray; Quit is in the tray menu
             ..Default::default()
         })
@@ -1422,7 +1410,12 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     if let Some(logo) = &app.logo { head = head.push(image(logo.clone()).width(30).height(30)); }
     let head = head.push(text("Fluxpeer").size(17).font(bold()).color(text_c()))
         .push(Space::with_width(Length::Fill))
-        .push(pick_list(&Lang::ALL[..], Some(app.lang), Message::SetLang).text_size(11).padding([4, 8]))
+        .push(
+            pick_list(&Lang::ALL[..], Some(app.lang), Message::SetLang)
+                .text_size(11)
+                .padding([4, 8])
+                .width(Length::Fixed(96.0)),
+        )
     .spacing(6)
     .align_y(iced::Alignment::Center);
 
