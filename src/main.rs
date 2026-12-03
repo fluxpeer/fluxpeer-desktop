@@ -8,6 +8,7 @@ mod i18n;
 mod tray;
 mod raster;
 mod quit;
+mod updater;
 use i18n::{t, Lang};
 
 use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, text, text_editor, text_input, Space};
@@ -630,6 +631,7 @@ struct App {
     dark: bool,                       // dark theme on/off (system-detected at boot)
     quit: quit::QuitState,
     adding: bool,                     // the "add a network" pane is open
+    update_avail: Option<updater::UpdateInfo>,
 }
 
 /// A parsed WireGuard config waiting on the admin's control-server + network so its
@@ -699,6 +701,10 @@ enum Message {
     // #1 daemon lifecycle
     StartDaemon,
     DaemonStarted(Result<String, String>),
+    // in-app update check
+    UpdateChecked(Option<updater::UpdateInfo>),
+    OpenUpdateUrl,
+    DismissUpdate,
 }
 
 /// Initial UI language: explicit `FLUXPEER_LANG` override, else the system locale
@@ -779,8 +785,15 @@ fn boot() -> (App, Task<Message>) {
         dark,
         quit: quit::QuitState::default(),
         adding: std::env::var("FLUXPEER_VIEW").is_ok_and(|v| v.starts_with("add")),
+        update_avail: None,
     };
-    (app, Task::perform(load(addr, token), Message::Loaded))
+    (
+        app,
+        Task::batch([
+            Task::perform(load(addr, token), Message::Loaded),
+            Task::perform(updater::check_for_update(), Message::UpdateChecked),
+        ]),
+    )
 }
 
 fn refresh(app: &App) -> Task<Message> {
@@ -1108,6 +1121,20 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
         }
         Message::Acted(Ok(_)) => { app.action_error = None; refresh(app) },
         Message::DismissActionError => { app.action_error = None; Task::none() },
+        Message::UpdateChecked(info) => {
+            app.update_avail = info;
+            Task::none()
+        }
+        Message::OpenUpdateUrl => {
+            if let Some(info) = &app.update_avail {
+                updater::open_url(&info.url);
+            }
+            Task::none()
+        }
+        Message::DismissUpdate => {
+            app.update_avail = None;
+            Task::none()
+        }
 
         // #2 leave network (two-step confirm)
         Message::Leave(iface) => {
@@ -1245,13 +1272,39 @@ fn view(app: &App) -> Element<'_, Message> {
     } else {
         row![sidebar(app), detail(app)].into()
     };
+    let mut root = column![];
+    if let Some(info) = &app.update_avail {
+        let banner = container(
+            row![
+                text(format!("{} {} ({})", t(app.lang, "update_avail"), info.tag, info.version))
+                    .size(13)
+                    .color(text_c())
+                    .width(Length::Fill),
+                button(text(t(app.lang, "update_download")).size(12))
+                    .on_press(Message::OpenUpdateUrl)
+                    .padding([5, 12])
+                    .style(primary_btn),
+                button(text(t(app.lang, "update_dismiss")).size(12))
+                    .on_press(Message::DismissUpdate)
+                    .padding([5, 10])
+                    .style(ghost_btn),
+            ]
+            .spacing(10)
+            .align_y(iced::Alignment::Center),
+        )
+        .padding([8, 14])
+        .width(Length::Fill)
+        .style(card_style);
+        root = root.push(banner);
+    }
     if let Some(error) = &app.action_error {
         let notice = container(row![
             text(error).size(13).color(text_c()).width(Length::Fill),
             button(text(t(app.lang, "dismiss_error"))).on_press(Message::DismissActionError).style(ghost_btn),
         ].spacing(12).align_y(iced::Alignment::Center)).padding(12).width(Length::Fill).style(warn_style);
-        column![notice, content].into()
-    } else { content }
+        root = root.push(notice);
+    }
+    root.push(content).into()
 }
 
 /// A 1px horizontal rule that fills its slot (used in the "or" divider).
