@@ -14,11 +14,13 @@ use i18n::{t, Lang};
 use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, text as iced_text, text_editor, text_input, Space};
 use iced::widget::text::Shaping;
 
-/// Always use `Shaping::Advanced` (HarfBuzz + BiDi + full OS font fallback) so
-/// complex scripts like Arabic (`العربية`) and non-CJK scripts like Georgian
-/// (`ქართული`) and Korean (`한국어`) shape and render properly on all platforms.
+/// Always use `Shaping::Advanced` (HarfBuzz + BiDi + full OS font fallback) with
+/// explicit left alignment so RTL scripts like Arabic (`العربية`) shape with full
+/// ligatures without flying off the right edge of `Shrink` buttons/cards in iced 0.13.
 fn text<'a>(content: impl iced::widget::text::IntoFragment<'a>) -> iced::widget::Text<'a> {
-    iced_text(content).shaping(Shaping::Advanced)
+    iced_text(content)
+        .shaping(Shaping::Advanced)
+        .align_x(iced::alignment::Horizontal::Left)
 }
 use iced::{Color, Element, Font, Length, Task, Theme};
 use serde_json::{json, Value};
