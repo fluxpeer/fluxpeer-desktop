@@ -163,31 +163,39 @@ fn set_launch_at_login(_on: bool) -> Result<(), String> {
 
 /// Path to the `fluxpeer` daemon binary: a sibling of this desktop exe if present
 /// (the packaged layout), else trust PATH.
-#[cfg(target_os = "macos")]
 fn daemon_bin() -> String {
+    let bin_name = if cfg!(windows) { "fluxpeer.exe" } else { "fluxpeer" };
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let sib = dir.join("fluxpeer");
+        let sib = dir.join(bin_name);
         if sib.exists() {
             return sib.to_string_lossy().to_string();
         }
     }
-    "fluxpeer".to_string()
+    bin_name.to_string()
 }
 
 /// Start `fluxpeer up` with administrator rights (the TUN device needs root), then
-/// hand the control token to the invoking user so this GUI can read it. macOS uses
-/// the system auth dialog via osascript; other platforms instruct the user.
+/// hand the control token to the invoking user so this GUI can read it.
+/// - macOS: native system auth dialog via `osascript` (without `nohup`, which fails
+///   with `Inappropriate ioctl for device` when detached from a TTY).
+/// - Windows: native UAC elevation via PowerShell `Start-Process -Verb RunAs`.
+/// - Linux: native Polkit dialog via `pkexec` (falls back to manual `sudo` hint).
 async fn start_daemon() -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         let exe = daemon_bin();
         let user = std::env::var("USER").unwrap_or_default();
-        // Background the daemon (detached fds so `do shell script` returns), wait for
-        // it to write its token, then chown the token to the user (keeps it 0600).
+        // Detach stdin/stdout/stderr without `nohup` (macOS `nohup` fails with
+        // "can't detach from console: Inappropriate ioctl for device" under osascript),
+        // then wait up to 5s for /etc/fluxpeer/daemon.token and chown it to the user.
         let inner = format!(
-            "nohup '{exe}' up >/tmp/fluxpeer-daemon.log 2>&1 & sleep 1; chown {user} /etc/fluxpeer/daemon.token 2>/dev/null; true"
+            "mkdir -p /etc/fluxpeer && ('{exe}' up </dev/null >/tmp/fluxpeer-daemon.log 2>&1 &) && \
+             for i in 1 2 3 4 5 6 7 8 9 10; do \
+               if [ -f /etc/fluxpeer/daemon.token ]; then chown '{user}' /etc/fluxpeer/daemon.token && exit 0; fi; \
+               sleep 0.5; \
+             done; exit 1"
         );
         let script = format!(
             "do shell script \"{}\" with administrator privileges",
@@ -211,11 +219,51 @@ async fn start_daemon() -> Result<String, String> {
     }
     #[cfg(windows)]
     {
-        Err("Start the daemon in an elevated PowerShell: fluxpeer.exe up".into())
+        let exe = daemon_bin();
+        let ps = format!(
+            "Start-Process -FilePath '{}' -ArgumentList 'up' -Verb RunAs -WindowStyle Hidden",
+            exe.replace('\'', "''")
+        );
+        let out = tokio::task::spawn_blocking(move || {
+            std::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", &ps])
+                .output()
+        })
+        .await
+        .map_err(|e| format!("join: {e}"))?
+        .map_err(|e| format!("powershell: {e}"))?;
+        if out.status.success() {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            Ok("daemon started".into())
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr).to_string();
+            Err(format!("start failed (or UAC cancelled): {}", err.trim()))
+        }
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        Err("Start the daemon manually:  sudo fluxpeer up".into())
+        let exe = daemon_bin();
+        let user = std::env::var("USER").unwrap_or_default();
+        let sh = format!(
+            "mkdir -p /etc/fluxpeer && ('{exe}' up </dev/null >/tmp/fluxpeer-daemon.log 2>&1 &) && \
+             for i in 1 2 3 4 5 6 7 8 9 10; do \
+               if [ -f /etc/fluxpeer/daemon.token ]; then chown '{user}' /etc/fluxpeer/daemon.token && exit 0; fi; \
+               sleep 0.5; \
+             done; exit 1"
+        );
+        let out = tokio::task::spawn_blocking(move || {
+            std::process::Command::new("pkexec").args(["sh", "-c", &sh]).output()
+        })
+        .await
+        .map_err(|e| format!("join: {e}"))?;
+        match out {
+            Ok(o) if o.status.success() => Ok("daemon started".into()),
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr).to_string();
+                Err(format!("pkexec failed: {} (or run: sudo fluxpeer up)", err.trim()))
+            }
+            Err(_) => Err("Start the daemon manually: sudo fluxpeer up".into()),
+        }
     }
 }
 
