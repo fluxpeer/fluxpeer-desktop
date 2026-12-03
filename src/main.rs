@@ -653,7 +653,7 @@ enum Message {
     HideWindow(iced::window::Id),
     Loaded(Result<Snapshot, String>),
     Select(String),
-    SetLang,
+    SetLang(Lang),
     ToggleTheme,
     Toggle(String, bool),
     JoinInput(String),
@@ -710,20 +710,13 @@ enum Message {
 /// Initial UI language: explicit `FLUXPEER_LANG` override, else the system locale
 /// (`LANG`/`LC_ALL` starting `zh` selects Chinese), else English.
 fn startup_lang() -> Lang {
-    if let Ok(v) = std::env::var("FLUXPEER_LANG") {
-        if v.starts_with("zh") {
-            return Lang::Zh;
-        }
-        if v.starts_with("en") {
-            return Lang::En;
-        }
+    if let Ok(v) = std::env::var("FLUXPEER_LANG")
+        && let Some(l) = Lang::from_code(&v)
+    {
+        return l;
     }
     let loc = std::env::var("LANG").or_else(|_| std::env::var("LC_ALL")).unwrap_or_default();
-    if loc.to_ascii_lowercase().starts_with("zh") {
-        Lang::Zh
-    } else {
-        Lang::En
-    }
+    Lang::from_code(&loc).unwrap_or(Lang::En)
 }
 
 /// Initial theme: `FLUXPEER_THEME=dark|light` override, else follow the OS (macOS
@@ -904,8 +897,8 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
                 Task::none()
             }
         }
-        Message::SetLang => {
-            app.lang = app.lang.toggle();
+        Message::SetLang(lang) => {
+            app.lang = lang;
             sync_tray(app);
             Task::none()
         }
@@ -1429,7 +1422,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     if let Some(logo) = &app.logo { head = head.push(image(logo.clone()).width(30).height(30)); }
     let head = head.push(text("Fluxpeer").size(17).font(bold()).color(text_c()))
         .push(Space::with_width(Length::Fill))
-        .push(button(text(app.lang.label()).size(11)).style(ghost_btn).padding([4, 8]).on_press(Message::SetLang))
+        .push(pick_list(&Lang::ALL[..], Some(app.lang), Message::SetLang).text_size(11).padding([4, 8]))
     .spacing(6)
     .align_y(iced::Alignment::Center);
 
@@ -1839,8 +1832,8 @@ fn ago(unix: u64, lang: Lang) -> String {
         (format!("{} hours ago", d / 3600), format!("{} 小时前", d / 3600))
     };
     match lang {
-        Lang::En => en,
         Lang::Zh => zh,
+        _ => en,
     }
 }
 
@@ -1983,7 +1976,7 @@ mod exit_tests {
             s_mtu: String::new(), s_dns: String::new(), s_ep: String::new(), s_exclude: String::new(), editing: None,
             editor: text_editor::Content::new(), importing: None, tray_sig: String::new(), logo: None, route: Route::default(),
             offline: false, starting: false, confirm_leave: None, logs: String::new(), logs_iface: None, launch_login: false,
-            dark: false, quit: quit::QuitState::default(), adding: false }
+            dark: false, quit: quit::QuitState::default(), adding: false, update_avail: None }
     }
 
     #[test]
