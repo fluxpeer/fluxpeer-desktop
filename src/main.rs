@@ -348,12 +348,23 @@ fn theme_of(app: &App) -> Theme {
     }
 }
 
-/// Use `Font::DEFAULT` (`Family::SansSerif`) so `cosmic-text` performs full OS
-/// font fallback across Latin, CJK, Georgian (`ქართული`), Korean (`한국어`),
-/// Arabic (`العربية`), and Cyrillic. Pinning a single named font like `PingFang SC`
-/// drops scripts outside that font's glyph table.
+/// UI font covering all 12 supported scripts (Latin, CJK, Georgian `ქართული`,
+/// Korean `한국어`, Arabic `العربية`, Cyrillic). On macOS `Arial Unicode MS`
+/// covers all 12 scripts in a single face (whereas `Font::DEFAULT` uses `Fira Sans`
+/// and `PingFang SC` lacks Georgian/Korean/Arabic).
 fn ui_font() -> Font {
-    Font::DEFAULT
+    #[cfg(target_os = "macos")]
+    {
+        Font::with_name("Arial Unicode MS")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Font::with_name("Microsoft YaHei")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        Font::with_name("Noto Sans CJK SC")
+    }
 }
 
 fn bold() -> Font {
