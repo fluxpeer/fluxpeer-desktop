@@ -11,7 +11,15 @@ mod quit;
 mod updater;
 use i18n::{t, Lang};
 
-use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, text, text_editor, text_input, Space};
+use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, text as iced_text, text_editor, text_input, Space};
+use iced::widget::text::Shaping;
+
+/// Always use `Shaping::Advanced` (HarfBuzz + BiDi + full OS font fallback) so
+/// complex scripts like Arabic (`العربية`) and non-CJK scripts like Georgian
+/// (`ქართული`) and Korean (`한국어`) shape and render properly on all platforms.
+fn text<'a>(content: impl iced::widget::text::IntoFragment<'a>) -> iced::widget::Text<'a> {
+    iced_text(content).shaping(Shaping::Advanced)
+}
 use iced::{Color, Element, Font, Length, Task, Theme};
 use serde_json::{json, Value};
 
@@ -348,14 +356,14 @@ fn theme_of(app: &App) -> Theme {
     }
 }
 
-/// UI font covering all 12 supported scripts (Latin, CJK, Georgian `ქართული`,
-/// Korean `한국어`, Arabic `العربية`, Cyrillic). On macOS `Arial Unicode MS`
-/// covers all 12 scripts in a single face (whereas `Font::DEFAULT` uses `Fira Sans`
-/// and `PingFang SC` lacks Georgian/Korean/Arabic).
+/// Primary UI font with crisp Latin + CJK coverage; combined with
+/// `Shaping::Advanced`, `cosmic-text` automatically falls back to native OS
+/// fonts for Georgian (`SF Georgian`), Korean (`Apple SD Gothic Neo`), Arabic
+/// (`Geeza Pro` with full RTL ligatures), etc.
 fn ui_font() -> Font {
     #[cfg(target_os = "macos")]
     {
-        Font::with_name("Arial Unicode MS")
+        Font::with_name("PingFang SC")
     }
     #[cfg(target_os = "windows")]
     {
@@ -1423,6 +1431,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         .push(Space::with_width(Length::Fill))
         .push(
             pick_list(&Lang::ALL[..], Some(app.lang), Message::SetLang)
+                .text_shaping(Shaping::Advanced)
                 .text_size(11)
                 .padding([4, 8])
                 .width(Length::Fixed(96.0)),
@@ -1611,7 +1620,7 @@ fn detail(app: &App) -> Element<'_, Message> {
     let mode_items: Vec<ModeItem> = ConnMode::ALL.iter().map(|&m| ModeItem { mode: m, label: t(app.lang, m.key()) }).collect();
     let mode_row = row![
         text(t(app.lang, "conn_mode")).size(12).color(muted_c()).width(Length::Fixed(132.0)),
-        pick_list(mode_items, Some(ModeItem { mode: cur_mode, label: t(app.lang, cur_mode.key()) }), |it| Message::SetConnMode(it.mode)).text_size(13).padding(6),
+        pick_list(mode_items, Some(ModeItem { mode: cur_mode, label: t(app.lang, cur_mode.key()) }), |it| Message::SetConnMode(it.mode)).text_shaping(Shaping::Advanced).text_size(13).padding(6),
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
@@ -1650,14 +1659,14 @@ fn exit_card<'a>(app: &App, net: &Net, full_tunnel: bool) -> Element<'a, Message
     ]
     .spacing(11);
 
-    col = col.push(checkbox(t(app.lang, "use_exit"), !matches!(net.use_exit.as_str(), "" | "off")).on_toggle(Message::ToggleUseExit).size(16).text_size(13).style(check_style));
+    col = col.push(checkbox(t(app.lang, "use_exit"), !matches!(net.use_exit.as_str(), "" | "off")).on_toggle(Message::ToggleUseExit).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style));
     col = col.push(text(t(app.lang, "use_exit_desc")).size(11).color(muted_c()));
-    col = col.push(checkbox(t(app.lang, "kill_switch"), net.kill_switch).on_toggle(Message::ToggleKillSwitch).size(16).text_size(13).style(check_style));
+    col = col.push(checkbox(t(app.lang, "kill_switch"), net.kill_switch).on_toggle(Message::ToggleKillSwitch).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style));
     col = col.push(text(t(app.lang, "kill_switch_desc")).size(11).color(muted_c()));
 
     // (2) the opt-in "be an exit for others" role — clearly scoped + explained.
     // Supported on Linux (iptables), Windows (WinNAT) and macOS (pf).
-    col = col.push(checkbox(t(app.lang, "be_exit"), net.exit_node).on_toggle(Message::ToggleExit).size(16).text_size(13).style(check_style));
+    col = col.push(checkbox(t(app.lang, "be_exit"), net.exit_node).on_toggle(Message::ToggleExit).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style));
     col = col.push(text(t(app.lang, "be_exit_desc")).size(11).color(muted_c()));
     let _ = app;
     container(col).padding(16).width(Length::Fill).style(card_style).into()
@@ -1753,8 +1762,8 @@ fn diagnostics_view(app: &App) -> Element<'_, Message> {
     // Preferences (moved out of the sidebar to declutter it).
     let prefs = container(column![
         text(t(app.lang, "preferences").to_uppercase()).size(11).color(muted_c()).font(bold()),
-        checkbox(t(app.lang, "dark_theme"), app.dark).on_toggle(|_| Message::ToggleTheme).size(16).text_size(13).style(check_style),
-        checkbox(t(app.lang, "launch_at_login"), app.launch_login).on_toggle(Message::ToggleLaunchLogin).size(16).text_size(13).style(check_style),
+        checkbox(t(app.lang, "dark_theme"), app.dark).on_toggle(|_| Message::ToggleTheme).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style),
+        checkbox(t(app.lang, "launch_at_login"), app.launch_login).on_toggle(Message::ToggleLaunchLogin).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style),
     ].spacing(12))
     .padding(16)
     .width(Length::Fill)
