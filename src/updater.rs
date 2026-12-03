@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 const DEFAULT_MANIFEST_URL: &str =
-    "https://raw.githubusercontent.com/fluxpeer/fluxpeer/meta/releases.json";
+    "https://raw.githubusercontent.com/fluxpeer/fluxpeer/next/releases.json";
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Debug)]

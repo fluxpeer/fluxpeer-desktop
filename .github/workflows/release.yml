@@ -61,7 +61,7 @@ jobs:
           python3 - "${{ matrix.daemon_target }}" << 'PY'
           import hashlib, json, os, sys, tarfile, urllib.request
           target = sys.argv[1]
-          manifest_url = "https://raw.githubusercontent.com/fluxpeer/fluxpeer/meta/releases.json"
+          manifest_url = "https://raw.githubusercontent.com/fluxpeer/fluxpeer/next/releases.json"
           data = json.loads(urllib.request.urlopen(manifest_url, timeout=30).read())
           ch = data["channels"].get("beta") or data["channels"].get("stable")
           asset = ch["cli"]["assets"][target]
@@ -86,7 +86,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path bundled-daemon | Out-Null
-          $manifest = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/fluxpeer/fluxpeer/meta/releases.json"
+          $manifest = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/fluxpeer/fluxpeer/next/releases.json"
           $ch = if ($manifest.channels.beta) { $manifest.channels.beta } else { $manifest.channels.stable }
           $asset = $ch.cli.assets."${{ matrix.daemon_target }}"
           $zip = "bundled-daemon\fluxpeer.zip"
