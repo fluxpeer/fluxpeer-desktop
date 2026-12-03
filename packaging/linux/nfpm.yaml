@@ -1,0 +1,26 @@
+name: fluxpeer-desktop
+arch: amd64
+platform: linux
+version: "${NFPM_VERSION}"
+section: net
+priority: optional
+maintainer: "Fluxpeer Maintainers <maintainers@fluxpeer.org>"
+description: |
+  Fluxpeer Desktop — graphical client for the Fluxpeer mesh VPN.
+  Bundles the fluxpeer daemon binary for single-package installation.
+homepage: "https://fluxpeer.org"
+license: "AGPL-3.0-or-later"
+
+contents:
+  - src: "${NFPM_GUI_BIN}"
+    dst: /usr/bin/fluxpeer-desktop
+    file_info:
+      mode: 0755
+  - src: "${NFPM_DAEMON_BIN}"
+    dst: /usr/bin/fluxpeer
+    file_info:
+      mode: 0755
+  - src: packaging/linux/fluxpeer-desktop.desktop
+    dst: /usr/share/applications/fluxpeer-desktop.desktop
+    file_info:
+      mode: 0644
