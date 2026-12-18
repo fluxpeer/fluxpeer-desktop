@@ -101,7 +101,15 @@
     "start_daemon": "Start daemon",
     "starting": "Starting…",
     "daemon_running": "daemon running",
-    "daemon_offline": "daemon offline"
+    "daemon_offline": "daemon offline",
+    "theme": "Appearance",
+    "theme_system": "System",
+    "theme_light": "Light",
+    "theme_dark": "Dark",
+    "daemon_address": "Address",
+    "daemon_token": "Token",
+    "peers_count": "peers",
+    "up_count": "up"
   },
   "zh": {
     "add_network": "加入网络",
@@ -205,7 +213,15 @@
     "start_daemon": "启动守护进程",
     "starting": "启动中…",
     "daemon_running": "守护进程运行中",
-    "daemon_offline": "守护进程离线"
+    "daemon_offline": "守护进程离线",
+    "theme": "外观",
+    "theme_system": "跟随系统",
+    "theme_light": "浅色",
+    "theme_dark": "深色",
+    "daemon_address": "监听地址",
+    "daemon_token": "控制令牌",
+    "peers_count": "个对端",
+    "up_count": "在线"
   },
   "ka": {
     "add_network": "ქსელში გაწევრიანება",
@@ -309,7 +325,15 @@
     "start_daemon": "დემონის გაშვება",
     "starting": "ეშვება…",
     "daemon_running": "დემონი მუშაობს",
-    "daemon_offline": "დემონი გათიშულია"
+    "daemon_offline": "დემონი გათიშულია",
+    "theme": "გარეგნობა",
+    "theme_system": "სისტემა",
+    "theme_light": "ღია",
+    "theme_dark": "მუქი",
+    "daemon_address": "მისამართი",
+    "daemon_token": "ტოკენი",
+    "peers_count": "კვანძი",
+    "up_count": "ჩართული"
   },
   "ru": {
     "add_network": "Войти в сеть",
@@ -413,7 +437,15 @@
     "start_daemon": "Запустить службу",
     "starting": "Запуск…",
     "daemon_running": "служба работает",
-    "daemon_offline": "служба остановлена"
+    "daemon_offline": "служба остановлена",
+    "theme": "Оформление",
+    "theme_system": "Системная",
+    "theme_light": "Светлая",
+    "theme_dark": "Тёмная",
+    "daemon_address": "Адрес",
+    "daemon_token": "Токен",
+    "peers_count": "пиров",
+    "up_count": "активн."
   },
   "es": {
     "add_network": "Unirse a red",
@@ -517,7 +549,15 @@
     "start_daemon": "Iniciar servicio",
     "starting": "Iniciando…",
     "daemon_running": "servicio activo",
-    "daemon_offline": "servicio detenido"
+    "daemon_offline": "servicio detenido",
+    "theme": "Apariencia",
+    "theme_system": "Sistema",
+    "theme_light": "Claro",
+    "theme_dark": "Oscuro",
+    "daemon_address": "Dirección",
+    "daemon_token": "Token",
+    "peers_count": "pares",
+    "up_count": "activos"
   },
   "fr": {
     "add_network": "Rejoindre un réseau",
@@ -621,7 +661,15 @@
     "start_daemon": "Démarrer le démon",
     "starting": "Démarrage…",
     "daemon_running": "démon actif",
-    "daemon_offline": "démon arrêté"
+    "daemon_offline": "démon arrêté",
+    "theme": "Apparence",
+    "theme_system": "Système",
+    "theme_light": "Clair",
+    "theme_dark": "Sombre",
+    "daemon_address": "Adresse",
+    "daemon_token": "Jeton",
+    "peers_count": "pairs",
+    "up_count": "actifs"
   },
   "de": {
     "add_network": "Netzwerk beitreten",
@@ -725,7 +773,15 @@
     "start_daemon": "Daemon starten",
     "starting": "Startet…",
     "daemon_running": "Daemon aktiv",
-    "daemon_offline": "Daemon offline"
+    "daemon_offline": "Daemon offline",
+    "theme": "Erscheinungsbild",
+    "theme_system": "System",
+    "theme_light": "Hell",
+    "theme_dark": "Dunkel",
+    "daemon_address": "Adresse",
+    "daemon_token": "Token",
+    "peers_count": "Peers",
+    "up_count": "aktiv"
   },
   "ja": {
     "add_network": "ネットワークに参加",
@@ -829,7 +885,15 @@
     "start_daemon": "デーモンを起動",
     "starting": "起動中…",
     "daemon_running": "デーモン稼働中",
-    "daemon_offline": "デーモン停止中"
+    "daemon_offline": "デーモン停止中",
+    "theme": "外観",
+    "theme_system": "システム",
+    "theme_light": "ライト",
+    "theme_dark": "ダーク",
+    "daemon_address": "アドレス",
+    "daemon_token": "トークン",
+    "peers_count": "ピア",
+    "up_count": "接続中"
   },
   "ko": {
     "add_network": "네트워크 참여",
@@ -933,7 +997,15 @@
     "start_daemon": "데몬 시작",
     "starting": "시작 중…",
     "daemon_running": "데몬 실행 중",
-    "daemon_offline": "데몬 중지됨"
+    "daemon_offline": "데몬 중지됨",
+    "theme": "화면 모드",
+    "theme_system": "시스템",
+    "theme_light": "라이트",
+    "theme_dark": "다크",
+    "daemon_address": "주소",
+    "daemon_token": "토큰",
+    "peers_count": "피어",
+    "up_count": "활성"
   },
   "pt": {
     "add_network": "Entrar na rede",
@@ -1037,7 +1109,15 @@
     "start_daemon": "Iniciar daemon",
     "starting": "Iniciando…",
     "daemon_running": "daemon ativo",
-    "daemon_offline": "daemon parado"
+    "daemon_offline": "daemon parado",
+    "theme": "Aparência",
+    "theme_system": "Sistema",
+    "theme_light": "Claro",
+    "theme_dark": "Escuro",
+    "daemon_address": "Endereço",
+    "daemon_token": "Token",
+    "peers_count": "pares",
+    "up_count": "ativos"
   },
   "ar": {
     "add_network": "الانضمام إلى شبكة",
@@ -1141,7 +1221,15 @@
     "start_daemon": "تشغيل الخدمة",
     "starting": "جارٍ التشغيل…",
     "daemon_running": "الخدمة تعمل",
-    "daemon_offline": "الخدمة متوقفة"
+    "daemon_offline": "الخدمة متوقفة",
+    "theme": "المظهر",
+    "theme_system": "النظام",
+    "theme_light": "فاتح",
+    "theme_dark": "داكن",
+    "daemon_address": "العنوان",
+    "daemon_token": "الرمز",
+    "peers_count": "أقران",
+    "up_count": "نشط"
   },
   "tr": {
     "add_network": "Ağa katıl",
@@ -1245,6 +1333,14 @@
     "start_daemon": "Servisi başlat",
     "starting": "Başlatılıyor…",
     "daemon_running": "servis çalışıyor",
-    "daemon_offline": "servis kapalı"
+    "daemon_offline": "servis kapalı",
+    "theme": "Görünüm",
+    "theme_system": "Sistem",
+    "theme_light": "Açık",
+    "theme_dark": "Koyu",
+    "daemon_address": "Adres",
+    "daemon_token": "Belirteç",
+    "peers_count": "eş",
+    "up_count": "aktif"
   }
 }

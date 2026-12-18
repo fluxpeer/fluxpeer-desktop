@@ -8,8 +8,17 @@ mod i18n;
 mod tray;
 mod raster;
 mod quit;
+mod theme;
 mod updater;
 use i18n::{t, Lang};
+use theme::{
+    card_style, check_style, chip_danger_style, chip_neutral_style, chip_success_style,
+    chip_warning_style, danger_btn, danger_notice_style, danger_quiet_btn, dialog_style,
+    editor_style, ghost_btn, iced_theme, input_style, p as pal, pick_list_menu_style,
+    pick_list_style, primary_btn, quiet_btn, row_plain, row_selected, secondary_btn,
+    segment_active_btn, segment_inactive_btn, segmented_track_style, set_dark, sidebar_style,
+    tip_bar_style, warn_style, ThemeMode, SIDEBAR_WIDTH,
+};
 
 use iced::widget::{button, checkbox, column, container, image, pick_list, row, scrollable, text as iced_text, text_editor, text_input, Space};
 use iced::widget::text::Shaping;
@@ -278,84 +287,8 @@ async fn start_daemon() -> Result<String, String> {
     }
 }
 
-// ---- Design tokens: light + dark. The active mode lives in a thread-local set at
-// the top of view() (iced style closures run on the same thread, same frame), so
-// the getters below resolve to the right palette without threading state through.
-thread_local! {
-    static DARK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-fn is_dark() -> bool {
-    DARK.with(|d| d.get())
-}
-fn set_dark(v: bool) {
-    DARK.with(|d| d.set(v));
-}
-/// Pick the (r,g,b) for the current mode.
-fn pick(light: (f32, f32, f32), dark: (f32, f32, f32)) -> Color {
-    let (r, g, b) = if is_dark() { dark } else { light };
-    Color::from_rgb(r, g, b)
-}
-fn sidebar_bg() -> Color {
-    pick((0.965, 0.969, 0.976), (0.055, 0.063, 0.114)) // #f6f7f9 / #0e101d
-}
-fn card_bg() -> Color {
-    pick((1.0, 1.0, 1.0), (0.086, 0.098, 0.157)) // #ffffff / #161928
-}
-fn border_c() -> Color {
-    pick((0.902, 0.906, 0.925), (0.157, 0.184, 0.275)) // #e6e7ec / #282f46
-}
-fn text_c() -> Color {
-    pick((0.106, 0.114, 0.141), (0.949, 0.961, 1.0)) // #1b1d24 / #f2f5ff
-}
-// Muted: AA-compliant on each canvas (~4.6:1 light, ~5:1 dark).
-fn muted_c() -> Color {
-    pick((0.420, 0.447, 0.502), (0.627, 0.671, 0.784)) // #6b7280 / #a0abc8
-}
-fn accent_c() -> Color {
-    pick((0.388, 0.400, 0.945), (0.506, 0.549, 0.972)) // #6366f1 / #818cf8
-}
-fn accent_hover_c() -> Color {
-    pick((0.329, 0.341, 0.878), (0.388, 0.400, 0.945)) // #5457e0 / #6366f1
-}
-fn accent_soft_c() -> Color {
-    pick((0.933, 0.941, 0.996), (0.149, 0.176, 0.341)) // #eef0fe / #262d57
-}
-fn green_c() -> Color {
-    pick((0.086, 0.639, 0.290), (0.204, 0.827, 0.600)) // #16a34a / #34d399
-}
-fn red_c() -> Color {
-    pick((0.86, 0.20, 0.27), (0.973, 0.443, 0.443)) // #dc3445 / #f87171
-}
-fn subtle_c() -> Color {
-    pick((0.941, 0.945, 0.957), (0.122, 0.141, 0.216) ) // #f0f1f4 / #1f2437
-}
-
-/// The window theme: a custom palette so the canvas behind the (transparent) detail
-/// pane is our colour, not iced's stock light/dark grey.
 fn theme_of(app: &App) -> Theme {
-    if app.dark {
-        Theme::custom(
-            "fluxpeer-dark".to_string(),
-            iced::theme::Palette {
-                background: Color::from_rgb(0.043, 0.051, 0.090), // #0b0d17
-                text: Color::from_rgb(0.949, 0.961, 1.0),
-                primary: Color::from_rgb(0.506, 0.549, 0.972),
-                success: Color::from_rgb(0.204, 0.827, 0.600),
-                danger: Color::from_rgb(0.973, 0.443, 0.443),
-            },
-        )
-    } else {
-        Theme::custom(
-            "fluxpeer-light".to_string(),
-            iced::theme::Palette {
-                background: Color::from_rgb(0.957, 0.961, 0.969), // #f4f5f7
-                text: Color::from_rgb(0.106, 0.114, 0.141),
-                primary: Color::from_rgb(0.388, 0.400, 0.945),
-                success: Color::from_rgb(0.086, 0.639, 0.290),
-                danger: Color::from_rgb(0.86, 0.20, 0.27),
-            },
-        )
-    }
+    iced_theme(app.dark)
 }
 
 /// Primary UI font with crisp Latin + CJK coverage; combined with
@@ -391,122 +324,26 @@ fn vfont(s: &str) -> Font {
     }
 }
 
-// ---- iced style closures ----
-fn card_style(_t: &Theme) -> iced::widget::container::Style {
-    iced::widget::container::Style {
-        background: Some(card_bg().into()),
-        border: iced::Border { color: border_c(), width: 1.0, radius: 12.0.into() },
-        ..Default::default()
-    }
+#[derive(Clone, Copy)]
+enum ChipTone {
+    Success,
+    Warning,
+    Danger,
+    Neutral,
 }
-fn sidebar_style(_t: &Theme) -> iced::widget::container::Style {
-    iced::widget::container::Style {
-        background: Some(sidebar_bg().into()),
-        border: iced::Border { color: border_c(), width: 1.0, radius: 0.0.into() },
-        ..Default::default()
-    }
-}
-fn primary_btn(_t: &Theme, s: iced::widget::button::Status) -> iced::widget::button::Style {
-    let bg = if matches!(s, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed) { accent_hover_c() } else { accent_c() };
-    iced::widget::button::Style {
-        background: Some(bg.into()),
-        text_color: Color::WHITE,
-        border: iced::Border { radius: 8.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-fn subtle_btn(_t: &Theme, s: iced::widget::button::Status) -> iced::widget::button::Style {
-    let bg = if matches!(s, iced::widget::button::Status::Hovered) { border_c() } else { subtle_c() };
-    iced::widget::button::Style {
-        background: Some(bg.into()),
-        text_color: text_c(),
-        border: iced::Border { radius: 8.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-fn ghost_btn(_t: &Theme, s: iced::widget::button::Status) -> iced::widget::button::Style {
-    let bg = if matches!(s, iced::widget::button::Status::Hovered) { Some(subtle_c().into()) } else { None };
-    iced::widget::button::Style {
-        background: bg,
-        text_color: muted_c(),
-        border: iced::Border { radius: 8.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-fn row_selected(_t: &Theme, _s: iced::widget::button::Status) -> iced::widget::button::Style {
-    iced::widget::button::Style {
-        background: Some(accent_soft_c().into()),
-        text_color: accent_c(),
-        border: iced::Border { radius: 8.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-fn row_plain(_t: &Theme, s: iced::widget::button::Status) -> iced::widget::button::Style {
-    let bg = if matches!(s, iced::widget::button::Status::Hovered) { Some(subtle_c().into()) } else { None };
-    iced::widget::button::Style {
-        background: bg,
-        text_color: text_c(),
-        border: iced::Border { radius: 8.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-fn input_style(_t: &Theme, s: iced::widget::text_input::Status) -> iced::widget::text_input::Style {
-    // Visible focus ring (keyboard a11y): indigo 1.5px border when focused.
-    let border = match s {
-        iced::widget::text_input::Status::Focused => iced::Border { color: accent_c(), width: 1.5, radius: 8.0.into() },
-        _ => iced::Border { color: border_c(), width: 1.0, radius: 8.0.into() },
+
+fn status_chip<'a>(label: String, tone: ChipTone) -> Element<'a, Message> {
+    let p = pal();
+    let (fg, style_fn): (Color, fn(&Theme) -> iced::widget::container::Style) = match tone {
+        ChipTone::Success => (p.success, chip_success_style),
+        ChipTone::Warning => (p.warning, chip_warning_style),
+        ChipTone::Danger => (p.danger, chip_danger_style),
+        ChipTone::Neutral => (p.text, chip_neutral_style),
     };
-    iced::widget::text_input::Style {
-        background: card_bg().into(),
-        border,
-        icon: muted_c(),
-        placeholder: muted_c(),
-        value: text_c(),
-        selection: accent_soft_c(),
-    }
-}
-/// Config editor (text_editor): theme-aware so it doesn't show a stock white/grey
-/// box that clashes with the dark canvas + cards.
-fn editor_style(_t: &Theme, _s: iced::widget::text_editor::Status) -> iced::widget::text_editor::Style {
-    iced::widget::text_editor::Style {
-        background: card_bg().into(),
-        border: iced::Border { color: border_c(), width: 1.0, radius: 10.0.into() },
-        icon: muted_c(),
-        placeholder: muted_c(),
-        value: text_c(),
-        selection: accent_soft_c(),
-    }
-}
-/// Destructive action (Leave / confirm-leave): red text, tinted on hover.
-fn danger_btn(_t: &Theme, s: iced::widget::button::Status) -> iced::widget::button::Style {
-    let hover = matches!(s, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
-    let bg = if is_dark() {
-        if hover { Color::from_rgb(0.27, 0.12, 0.15) } else { Color::from_rgb(0.20, 0.10, 0.12) }
-    } else if hover {
-        Color::from_rgb(0.99, 0.92, 0.93)
-    } else {
-        Color::from_rgb(0.99, 0.95, 0.96)
-    };
-    let edge = if is_dark() { Color::from_rgb(0.45, 0.22, 0.26) } else { Color::from_rgb(0.95, 0.80, 0.83) };
-    iced::widget::button::Style {
-        background: Some(bg.into()),
-        text_color: red_c(),
-        border: iced::Border { color: edge, width: 1.0, radius: 8.0.into() },
-        ..Default::default()
-    }
-}
-/// Soft amber card for confirmation / warning strips.
-fn warn_style(_t: &Theme) -> iced::widget::container::Style {
-    let (bg, edge) = if is_dark() {
-        (Color::from_rgb(0.18, 0.145, 0.063), Color::from_rgb(0.42, 0.34, 0.16))
-    } else {
-        (Color::from_rgb(1.0, 0.976, 0.929), Color::from_rgb(0.96, 0.87, 0.70))
-    };
-    iced::widget::container::Style {
-        background: Some(bg.into()),
-        border: iced::Border { color: edge, width: 1.0, radius: 10.0.into() },
-        ..Default::default()
-    }
+    container(text(label).size(12).color(fg))
+        .padding([3, 8])
+        .style(style_fn)
+        .into()
 }
 
 // The canonical fluxpeer mark (bagua1-mesh: octagon mesh + hub) — the SAME asset
@@ -637,7 +474,8 @@ struct App {
     logs: String,                     // #6 tailed node log for the selected iface
     logs_iface: Option<String>,       // which iface app.logs belongs to
     launch_login: bool,               // #5 launch-at-login enabled (plist present)
-    dark: bool,                       // dark theme on/off (system-detected at boot)
+    theme_mode: ThemeMode,            // System / Light / Dark preference
+    dark: bool,                       // resolved dark flag for the active frame
     quit: quit::QuitState,
     adding: bool,                     // the "add a network" pane is open
     update_avail: Option<updater::UpdateInfo>,
@@ -663,7 +501,7 @@ enum Message {
     Loaded(Result<Snapshot, String>),
     Select(String),
     SetLang(Lang),
-    ToggleTheme,
+    SetThemeMode(ThemeMode),
     Toggle(String, bool),
     JoinInput(String),
     Join,
@@ -728,34 +566,13 @@ fn startup_lang() -> Lang {
     Lang::from_code(&loc).unwrap_or(Lang::En)
 }
 
-/// Initial theme: `FLUXPEER_THEME=dark|light` override, else follow the OS (macOS
-/// `AppleInterfaceStyle == Dark`), else light.
-fn detect_dark() -> bool {
-    if let Ok(v) = std::env::var("FLUXPEER_THEME") {
-        if v.eq_ignore_ascii_case("dark") {
-            return true;
-        }
-        if v.eq_ignore_ascii_case("light") {
-            return false;
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return std::process::Command::new("defaults")
-            .args(["read", "-g", "AppleInterfaceStyle"])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("Dark"))
-            .unwrap_or(false);
-    }
-    #[allow(unreachable_code)]
-    false
-}
-
 fn boot() -> (App, Task<Message>) {
     let addr = std::env::var("FLUXPEER_DAEMON_ADDR").unwrap_or_else(|_| DAEMON_ADDR.to_string());
     let token = resolve_token();
     let launch_login = login_at_login_enabled();
-    let dark = detect_dark();
+    let theme_mode = ThemeMode::from_env();
+    let dark = theme_mode.is_dark();
+    set_dark(dark);
     let app = App {
         addr: addr.clone(),
         token: token.clone(),
@@ -784,6 +601,7 @@ fn boot() -> (App, Task<Message>) {
         logs: String::new(),
         logs_iface: None,
         launch_login,
+        theme_mode,
         dark,
         quit: quit::QuitState::default(),
         adding: std::env::var("FLUXPEER_VIEW").is_ok_and(|v| v.starts_with("add")),
@@ -820,6 +638,10 @@ fn show_window() -> Task<Message> {
 fn update(app: &mut App, message: Message) -> Task<Message> {
     match message {
         Message::Tick => {
+            if app.theme_mode == ThemeMode::System {
+                app.dark = ThemeMode::System.is_dark();
+                set_dark(app.dark);
+            }
             if app.editing.is_some() {
                 Task::none()
             } else {
@@ -911,8 +733,9 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
             sync_tray(app);
             Task::none()
         }
-        Message::ToggleTheme => {
-            app.dark = !app.dark;
+        Message::SetThemeMode(mode) => {
+            app.theme_mode = mode;
+            app.dark = mode.is_dark();
             set_dark(app.dark);
             Task::none()
         }
@@ -1253,15 +1076,35 @@ fn daemon_unreachable(e: &str) -> bool {
 
 fn view(app: &App) -> Element<'_, Message> {
     set_dark(app.dark); // style closures run later this frame on this thread
+    let p = pal();
     if let quit::QuitState::Failed(error) = &app.quit {
-        let dialog = container(column![
-            text(format!("{}: {error}", t(app.lang, "disconnect_failed"))).size(18),
-            row![
-                button(text(t(app.lang, "quit_anyway"))).on_press(Message::QuitAnyway),
-                button(text(t(app.lang, "cancel"))).on_press(Message::QuitCancel),
-            ].spacing(12),
-        ].spacing(20)).padding(24).max_width(620).style(card_style);
-        return container(dialog).padding(24).center_x(Length::Fill).center_y(Length::Fill).into();
+        let dialog = container(
+            column![
+                text(t(app.lang, "disconnect_failed")).size(20).font(bold()).color(p.text),
+                text(error.clone()).size(14).color(p.secondary),
+                row![
+                    Space::with_width(Length::Fill),
+                    button(text(t(app.lang, "cancel")).size(14))
+                        .padding([8, 16])
+                        .style(secondary_btn)
+                        .on_press(Message::QuitCancel),
+                    button(text(t(app.lang, "quit_anyway")).size(14))
+                        .padding([8, 16])
+                        .style(danger_btn)
+                        .on_press(Message::QuitAnyway),
+                ]
+                .spacing(8),
+            ]
+            .spacing(16),
+        )
+        .padding(24)
+        .max_width(520)
+        .style(dialog_style);
+        return container(dialog)
+            .padding(24)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into();
     }
     let content: Element<'_, Message> = if app.importing.is_some() {
         import_view(app)
@@ -1280,30 +1123,40 @@ fn view(app: &App) -> Element<'_, Message> {
             row![
                 text(format!("{} {} ({})", t(app.lang, "update_avail"), info.tag, info.version))
                     .size(13)
-                    .color(text_c())
+                    .color(p.text)
                     .width(Length::Fill),
-                button(text(t(app.lang, "update_download")).size(12))
+                button(text(t(app.lang, "update_download")).size(13))
                     .on_press(Message::OpenUpdateUrl)
-                    .padding([5, 12])
+                    .padding([6, 12])
                     .style(primary_btn),
-                button(text(t(app.lang, "update_dismiss")).size(12))
+                button(text(t(app.lang, "update_dismiss")).size(13))
                     .on_press(Message::DismissUpdate)
-                    .padding([5, 10])
+                    .padding([6, 10])
                     .style(ghost_btn),
             ]
-            .spacing(10)
+            .spacing(8)
             .align_y(iced::Alignment::Center),
         )
-        .padding([8, 14])
+        .padding([8, 16])
         .width(Length::Fill)
-        .style(card_style);
+        .style(tip_bar_style);
         root = root.push(banner);
     }
     if let Some(error) = &app.action_error {
-        let notice = container(row![
-            text(error).size(13).color(text_c()).width(Length::Fill),
-            button(text(t(app.lang, "dismiss_error"))).on_press(Message::DismissActionError).style(ghost_btn),
-        ].spacing(12).align_y(iced::Alignment::Center)).padding(12).width(Length::Fill).style(warn_style);
+        let notice = container(
+            row![
+                text(error).size(13).color(p.text).width(Length::Fill),
+                button(text(t(app.lang, "dismiss_error")).size(13))
+                    .on_press(Message::DismissActionError)
+                    .padding([6, 10])
+                    .style(ghost_btn),
+            ]
+            .spacing(12)
+            .align_y(iced::Alignment::Center),
+        )
+        .padding([10, 16])
+        .width(Length::Fill)
+        .style(warn_style);
         root = root.push(notice);
     }
     root.push(content).into()
@@ -1314,7 +1167,7 @@ fn hr<'a>() -> Element<'a, Message> {
     container(Space::with_width(Length::Fill))
         .width(Length::Fill)
         .height(Length::Fixed(1.0))
-        .style(|_t: &Theme| iced::widget::container::Style { background: Some(border_c().into()), ..Default::default() })
+        .style(|_t: &Theme| iced::widget::container::Style { background: Some(pal().line.into()), ..Default::default() })
         .into()
 }
 
@@ -1322,52 +1175,72 @@ fn hr<'a>() -> Element<'a, Message> {
 /// token (the common case) OR import a file (auto-detects fp://join link /
 /// WireGuard.conf / node config JSON). Replaces the cramped sidebar token field.
 fn add_view(app: &App) -> Element<'_, Message> {
+    let p = pal();
     let header = row![
-        text(t(app.lang, "add_title")).size(20).font(bold()).color(text_c()),
+        text(t(app.lang, "add_title")).size(24).font(bold()).color(p.text),
         Space::with_width(Length::Fill),
-        button(text(t(app.lang, "cancel")).size(13)).style(ghost_btn).padding([6, 12]).on_press(Message::CancelAdd),
+        button(text(t(app.lang, "cancel")).size(14)).style(ghost_btn).padding([6, 12]).on_press(Message::CancelAdd),
     ]
     .align_y(iced::Alignment::Center);
 
     // path 1 — invite token (primary).
     let token_card = container(
         column![
-            text(t(app.lang, "method_token")).size(13).font(bold()).color(text_c()),
-            text(t(app.lang, "token_desc")).size(11).color(muted_c()),
+            text(t(app.lang, "method_token")).size(15).font(bold()).color(p.text),
+            text(t(app.lang, "token_desc")).size(13).color(p.secondary),
             text_input(&t(app.lang, "paste_token"), &app.join_input)
                 .on_input(Message::JoinInput)
                 .on_submit(Message::Join)
-                .size(13)
-                .padding(10)
+                .size(14)
+                .padding([9, 12])
                 .style(input_style),
-            row![Space::with_width(Length::Fill), button(text(t(app.lang, "add_network")).size(13)).style(primary_btn).padding([9, 20]).on_press(Message::Join)],
+            row![
+                Space::with_width(Length::Fill),
+                button(text(t(app.lang, "add_network")).size(14))
+                    .style(primary_btn)
+                    .padding([8, 18])
+                    .on_press(Message::Join),
+            ],
         ]
         .spacing(12),
     )
-    .padding(18)
+    .padding(20)
     .width(Length::Fill)
     .style(card_style);
 
-    let divider = row![hr(), text(t(app.lang, "or_sep")).size(11).color(muted_c()), hr()].spacing(14).align_y(iced::Alignment::Center);
+    let divider = row![hr(), text(t(app.lang, "or_sep")).size(12).color(p.secondary), hr()]
+        .spacing(12)
+        .align_y(iced::Alignment::Center);
 
     // path 2 — import a file.
     let file_card = container(
         column![
-            text(t(app.lang, "method_file")).size(13).font(bold()).color(text_c()),
-            text(t(app.lang, "file_supports")).size(11).color(muted_c()),
-            row![button(text(t(app.lang, "choose_file")).size(13)).style(subtle_btn).padding([9, 20]).on_press(Message::Import), Space::with_width(Length::Fill)],
+            text(t(app.lang, "method_file")).size(15).font(bold()).color(p.text),
+            text(t(app.lang, "file_supports")).size(13).color(p.secondary),
+            row![
+                button(text(t(app.lang, "choose_file")).size(14))
+                    .style(secondary_btn)
+                    .padding([8, 18])
+                    .on_press(Message::Import),
+                Space::with_width(Length::Fill),
+            ],
         ]
         .spacing(12),
     )
-    .padding(18)
+    .padding(20)
     .width(Length::Fill)
     .style(card_style);
 
-    let mut col = column![header, text(t(app.lang, "add_intro")).size(13).color(muted_c()), token_card, divider, file_card]
-        .spacing(18)
-        .max_width(480);
+    let mut col = column![header, text(t(app.lang, "add_intro")).size(14).color(p.secondary), token_card, divider, file_card]
+        .spacing(16)
+        .max_width(520);
     if !app.msg.is_empty() {
-        col = col.push(text(app.msg.clone()).size(12).color(red_c()));
+        col = col.push(
+            container(text(app.msg.clone()).size(13).color(p.danger))
+                .padding([10, 12])
+                .width(Length::Fill)
+                .style(danger_notice_style),
+        );
     }
     container(col).padding(32).center_x(Length::Fill).into()
 }
@@ -1379,34 +1252,37 @@ fn import_view(app: &App) -> Element<'_, Message> {
     let Some(f) = app.importing.as_ref() else {
         return row![sidebar(app), detail(app)].into();
     };
-    let summary = format!("{} · 1 {} + {} peer(s)", f.net_name, t(app.lang, "interface"), f.peers);
+    let p = pal();
+    let summary = format!("{} · 1 {} + {} {}", f.net_name, t(app.lang, "interface"), f.peers, t(app.lang, "peers_count"));
     let s_server = t(app.lang, "ctl_server_url");
     let s_pw = t(app.lang, "admin_password");
     let s_net = t(app.lang, "target_network");
     let mut col = column![
-        text(t(app.lang, "import_wg_title")).size(18).font(bold()).color(text_c()),
-        text(summary).size(13).color(muted_c()),
-        text_input(&s_server, &f.server).on_input(Message::ImpServer).size(13).padding(8).style(input_style),
-        text_input(&s_pw, &f.password).on_input(Message::ImpPassword).secure(true).size(13).padding(8).style(input_style),
-        text_input(&s_net, &f.network).on_input(Message::ImpNetwork).size(13).padding(8).style(input_style),
+        text(t(app.lang, "import_wg_title")).size(20).font(bold()).color(p.text),
+        text(summary).size(13).color(p.secondary),
+        text_input(&s_server, &f.server).on_input(Message::ImpServer).size(14).padding([9, 12]).style(input_style),
+        text_input(&s_pw, &f.password).on_input(Message::ImpPassword).secure(true).size(14).padding([9, 12]).style(input_style),
+        text_input(&s_net, &f.network).on_input(Message::ImpNetwork).size(14).padding([9, 12]).style(input_style),
         row![
-            button(text(t(app.lang, "do_import")).size(13)).style(primary_btn).padding([8, 16]).on_press(Message::ImpSubmit),
-            button(text(t(app.lang, "cancel")).size(13)).style(subtle_btn).padding([8, 16]).on_press(Message::ImpCancel),
+            button(text(t(app.lang, "do_import")).size(14)).style(primary_btn).padding([8, 16]).on_press(Message::ImpSubmit),
+            button(text(t(app.lang, "cancel")).size(14)).style(secondary_btn).padding([8, 16]).on_press(Message::ImpCancel),
         ]
         .spacing(8),
     ]
-    .spacing(14);
+    .spacing(14)
+    .max_width(560);
     if !app.msg.is_empty() {
-        col = col.push(text(app.msg.clone()).size(12).color(muted_c()));
+        col = col.push(text(app.msg.clone()).size(13).color(p.secondary));
     }
-    container(col).padding(28).into()
+    container(col).padding(32).center_x(Length::Fill).into()
 }
 
 fn editor_view(app: &App) -> Element<'_, Message> {
+    let p = pal();
     let title = format!("{} · {}", t(app.lang, "edit"), app.editing.clone().unwrap_or_default());
     container(
         column![
-            text(title).size(18).font(bold()).color(text_c()),
+            text(title).size(20).font(bold()).color(p.text),
             text_editor(&app.editor)
                 .on_action(Message::EditorAction)
                 .height(Length::Fill)
@@ -1415,51 +1291,63 @@ fn editor_view(app: &App) -> Element<'_, Message> {
                 .padding(12)
                 .style(editor_style),
             row![
-                button(text(t(app.lang, "save")).size(13)).style(primary_btn).padding([8, 16]).on_press(Message::SaveConfig),
-                button(text(t(app.lang, "cancel")).size(13)).style(subtle_btn).padding([8, 16]).on_press(Message::CancelEdit),
+                button(text(t(app.lang, "save")).size(14)).style(primary_btn).padding([8, 16]).on_press(Message::SaveConfig),
+                button(text(t(app.lang, "cancel")).size(14)).style(secondary_btn).padding([8, 16]).on_press(Message::CancelEdit),
             ]
             .spacing(8),
         ]
-        .spacing(14),
+        .spacing(16),
     )
-    .padding(28)
+    .padding(32)
     .into()
 }
 
 fn sidebar(app: &App) -> Element<'_, Message> {
+    let p = pal();
     let mut head = row![];
-    if let Some(logo) = &app.logo { head = head.push(image(logo.clone()).width(30).height(30)); }
-    let head = head.push(text("Fluxpeer").size(17).font(bold()).color(text_c()))
+    if let Some(logo) = &app.logo { head = head.push(image(logo.clone()).width(28).height(28)); }
+    let head = head
+        .push(text("Fluxpeer").size(17).font(bold()).color(p.text))
         .push(Space::with_width(Length::Fill))
         .push(
             pick_list(&Lang::ALL[..], Some(app.lang), Message::SetLang)
                 .text_shaping(Shaping::Advanced)
-                .text_size(11)
-                .padding([4, 8])
-                .width(Length::Fixed(96.0)),
+                .text_size(12)
+                .padding([5, 8])
+                .width(Length::Fixed(98.0))
+                .style(pick_list_style)
+                .menu_style(pick_list_menu_style),
         )
-    .spacing(6)
-    .align_y(iced::Alignment::Center);
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
 
-    let mut list = column![].spacing(3);
+    let mut list = column![].spacing(4);
     for n in &app.nets {
-        let selected = Some(&n.iface) == app.selected.as_ref();
-        let dot = text(if n.up { "●" } else { "○" }).size(10).color(if n.up { green_c() } else { muted_c() });
-        let btn = button(row![dot, text(n.iface.clone()).size(14)].spacing(9).align_y(iced::Alignment::Center))
+        let selected = Some(&n.iface) == app.selected.as_ref() && app.route == Route::Networks && !app.adding;
+        let dot = text(if n.up { "●" } else { "○" }).size(10).color(if n.up { p.success } else { p.control });
+        let label = if selected {
+            text(n.iface.clone()).size(14).font(bold()).color(p.primary)
+        } else {
+            text(n.iface.clone()).size(14).color(p.text)
+        };
+        let btn = button(row![dot, label].spacing(10).align_y(iced::Alignment::Center))
             .width(Length::Fill)
-            .padding([8, 11])
+            .padding([9, 12])
             .on_press(Message::Select(n.iface.clone()))
             .style(if selected { row_selected } else { row_plain });
         list = list.push(btn);
     }
     if app.nets.is_empty() {
-        list = list.push(text(t(app.lang, "no_networks")).size(12).color(muted_c()));
+        list = list.push(
+            container(text(t(app.lang, "no_networks")).size(13).color(p.secondary))
+                .padding([8, 4]),
+        );
     }
 
     // One clear entry — the token field + import paths live in the add pane now.
-    let add = button(text(format!("＋  {}", t(app.lang, "add_network"))).size(13))
+    let add = button(text(format!("＋  {}", t(app.lang, "add_network"))).size(14))
         .width(Length::Fill)
-        .padding(9)
+        .padding([9, 12])
         .style(primary_btn)
         .on_press(Message::OpenAdd);
 
@@ -1467,27 +1355,27 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     // entry to Diagnostics (so the bottom isn't a wall of buttons). Launch-at-login
     // moved into the Diagnostics pane. Selecting a network returns to the detail.
     let (ddot, dlabel, dcolor) = if app.offline {
-        ("○", t(app.lang, "daemon_offline"), red_c())
+        ("○", t(app.lang, "daemon_offline"), p.danger)
     } else {
-        ("●", t(app.lang, "daemon_running"), green_c())
+        ("●", t(app.lang, "daemon_running"), p.success)
     };
     let status = button(
         row![
             text(ddot).size(10).color(dcolor),
-            text(dlabel).size(11).color(muted_c()),
+            text(dlabel).size(12).color(p.secondary),
             Space::with_width(Length::Fill),
-            text(format!("{} ›", t(app.lang, "diagnostics"))).size(11).color(muted_c()),
+            text(format!("{} ›", t(app.lang, "diagnostics"))).size(12).color(p.secondary),
         ]
         .spacing(7)
         .align_y(iced::Alignment::Center),
     )
     .width(Length::Fill)
-    .padding([7, 9])
-    .style(if app.route == Route::Diagnostics { row_selected } else { row_plain })
+    .padding([8, 10])
+    .style(if app.route == Route::Diagnostics && !app.adding { row_selected } else { row_plain })
     .on_press(Message::GoTo(Route::Diagnostics));
 
-    container(column![head, vscroll(list), add, status].spacing(16).padding(16))
-        .width(Length::Fixed(248.0))
+    container(column![head, hr(), vscroll(list), add, status].spacing(14).padding([18, 14]))
+        .width(Length::Fixed(SIDEBAR_WIDTH))
         .height(Length::Fill)
         .style(sidebar_style)
         .into()
@@ -1505,58 +1393,83 @@ fn vscroll<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message>
         .into()
 }
 
-fn check_style(_t: &Theme, _s: iced::widget::checkbox::Status) -> iced::widget::checkbox::Style {
-    iced::widget::checkbox::Style {
-        background: card_bg().into(),
-        icon_color: accent_c(),
-        border: iced::Border { color: border_c(), width: 1.0, radius: 5.0.into() },
-        text_color: Some(text_c()),
-    }
-}
-
 fn detail(app: &App) -> Element<'_, Message> {
     if app.offline {
         return offline_card(app);
     }
+    let p = pal();
     let Some(iface) = app.selected.as_ref() else {
-        let m = if app.msg.is_empty() { t(app.lang, "select_network").to_string() } else { app.msg.clone() };
-        return container(text(m).color(muted_c())).padding(30).center_x(Length::Fill).into();
+        let m = if app.msg.is_empty() { t(app.lang, "select_network") } else { app.msg.clone() };
+        return container(
+            column![
+                text(t(app.lang, "networks_nav")).size(17).font(bold()).color(p.text),
+                text(m).size(13).color(p.secondary),
+            ]
+            .spacing(8)
+            .max_width(360)
+            .align_x(iced::Alignment::Center),
+        )
+        .padding([48, 32])
+        .center_x(Length::Fill)
+        .center_y(Length::Fill)
+        .into();
     };
     let net = app.nets.iter().find(|n| &n.iface == iface).cloned().unwrap_or_default();
     let st = app.status.get(iface);
 
     let toggle = if net.up {
-        button(text(t(app.lang, "deactivate")).size(13)).style(subtle_btn).padding([8, 16]).on_press(Message::Toggle(net.iface.clone(), false))
+        button(text(t(app.lang, "deactivate")).size(14))
+            .style(secondary_btn)
+            .padding([7, 14])
+            .on_press(Message::Toggle(net.iface.clone(), false))
     } else {
-        button(text(t(app.lang, "activate")).size(13)).style(primary_btn).padding([8, 16]).on_press(Message::Toggle(net.iface.clone(), true))
+        button(text(t(app.lang, "activate")).size(14))
+            .style(primary_btn)
+            .padding([7, 16])
+            .on_press(Message::Toggle(net.iface.clone(), true))
+    };
+    let state_chip = if net.up {
+        status_chip(format!("● {}", t(app.lang, "active")), ChipTone::Success)
+    } else {
+        status_chip(format!("○ {}", t(app.lang, "inactive")), ChipTone::Neutral)
     };
     let header = row![
-        column![
-            text(net.iface.clone()).size(23).font(bold()).color(text_c()),
-            text(if net.up { t(app.lang, "active") } else { t(app.lang, "inactive") }).size(12).color(if net.up { green_c() } else { muted_c() }),
+        row![
+            text(net.iface.clone()).size(24).font(bold()).color(p.text),
+            state_chip,
         ]
-        .spacing(3),
+        .spacing(10)
+        .align_y(iced::Alignment::Center),
         Space::with_width(Length::Fill),
-        button(text(t(app.lang, "leave")).size(13)).style(danger_btn).padding([8, 12]).on_press(Message::Leave(net.iface.clone())),
-        button(text(t(app.lang, "edit")).size(13)).style(ghost_btn).padding([8, 12]).on_press(Message::OpenEdit(net.iface.clone())),
+        button(text(t(app.lang, "leave")).size(14)).style(danger_quiet_btn).padding([7, 12]).on_press(Message::Leave(net.iface.clone())),
+        button(text(t(app.lang, "edit")).size(14)).style(ghost_btn).padding([7, 12]).on_press(Message::OpenEdit(net.iface.clone())),
         toggle,
     ]
-    .spacing(10)
+    .spacing(8)
     .align_y(iced::Alignment::Center);
 
-    let mut body = column![header].spacing(16);
+    let mut body = column![header, hr()].spacing(16);
 
     // #2 leave confirmation strip
     if app.confirm_leave.as_deref() == Some(net.iface.as_str()) {
         body = body.push(
-            container(column![
-                text(t(app.lang, "leave_q")).size(12).color(text_c()),
-                row![
-                    button(text(t(app.lang, "confirm_leave")).size(12)).style(danger_btn).padding([7, 14]).on_press(Message::LeaveConfirm(net.iface.clone())),
-                    button(text(t(app.lang, "cancel")).size(12)).style(subtle_btn).padding([7, 14]).on_press(Message::LeaveCancel),
+            container(
+                column![
+                    text(t(app.lang, "leave_q")).size(13).color(p.text),
+                    row![
+                        button(text(t(app.lang, "confirm_leave")).size(13))
+                            .style(danger_btn)
+                            .padding([7, 14])
+                            .on_press(Message::LeaveConfirm(net.iface.clone())),
+                        button(text(t(app.lang, "cancel")).size(13))
+                            .style(secondary_btn)
+                            .padding([7, 14])
+                            .on_press(Message::LeaveCancel),
+                    ]
+                    .spacing(8),
                 ]
-                .spacing(8),
-            ].spacing(10))
+                .spacing(12),
+            )
             .padding(14)
             .width(Length::Fill)
             .style(warn_style),
@@ -1591,27 +1504,33 @@ fn detail(app: &App) -> Element<'_, Message> {
     body = body.push(section(t(app.lang, "interface"), irows));
 
     if let Some(error) = st.and_then(|s| s.iface.last_error.as_ref()).or(net.last_error.as_ref()) {
-        body = body.push(text(error.clone()).size(12).color(red_c()));
+        let mut err_col = column![text(error.clone()).size(13).color(p.danger)].spacing(4);
         if error.contains("kill_switch_dns_blocked:") {
-            body = body.push(text(t(app.lang, "kill_switch_dns_blocked_hint")).size(12).color(red_c()));
+            err_col = err_col.push(text(t(app.lang, "kill_switch_dns_blocked_hint")).size(13).color(p.text));
         }
+        body = body.push(
+            container(err_col)
+                .padding(12)
+                .width(Length::Fill)
+                .style(danger_notice_style),
+        );
     }
 
     // Exit / routing card — kept next to the interface info, above the peer list.
     body = body.push(exit_card(app, &net, full_tunnel));
 
     if let Some(s) = st {
-        for p in &s.peers {
-            body = body.push(peer_card(app, p));
+        for peer in &s.peers {
+            body = body.push(peer_card(app, peer));
         }
     } else if net.up {
-        body = body.push(text(t(app.lang, "connecting")).size(12).color(muted_c()));
+        body = body.push(status_chip(t(app.lang, "connecting"), ChipTone::Warning));
     }
 
     let srow = |label: String, ph: &'static str, val: &str, on: fn(String) -> Message| {
         row![
-            text(label).size(12).color(muted_c()).width(Length::Fixed(132.0)),
-            text_input(ph, val).on_input(on).size(13).padding(6).style(input_style),
+            text(label).size(13).color(p.secondary).width(Length::Fixed(140.0)),
+            text_input(ph, val).on_input(on).size(14).padding([7, 10]).style(input_style),
         ]
         .spacing(12)
         .align_y(iced::Alignment::Center)
@@ -1621,27 +1540,40 @@ fn detail(app: &App) -> Element<'_, Message> {
     let cur_mode = ConnMode::from_net(&net);
     let mode_items: Vec<ModeItem> = ConnMode::ALL.iter().map(|&m| ModeItem { mode: m, label: t(app.lang, m.key()) }).collect();
     let mode_row = row![
-        text(t(app.lang, "conn_mode")).size(12).color(muted_c()).width(Length::Fixed(132.0)),
-        pick_list(mode_items, Some(ModeItem { mode: cur_mode, label: t(app.lang, cur_mode.key()) }), |it| Message::SetConnMode(it.mode)).text_shaping(Shaping::Advanced).text_size(13).padding(6),
+        text(t(app.lang, "conn_mode")).size(13).color(p.secondary).width(Length::Fixed(140.0)),
+        pick_list(mode_items, Some(ModeItem { mode: cur_mode, label: t(app.lang, cur_mode.key()) }), |it| Message::SetConnMode(it.mode))
+            .text_shaping(Shaping::Advanced)
+            .text_size(14)
+            .padding([7, 10])
+            .style(pick_list_style)
+            .menu_style(pick_list_menu_style),
     ]
     .spacing(12)
     .align_y(iced::Alignment::Center);
 
     body = body.push(
-        container(column![
-            text(t(app.lang, "settings").to_uppercase()).size(11).color(muted_c()).font(bold()),
-            mode_row,
-            text(t(app.lang, "conn_mode_hint")).size(11).color(muted_c()),
-            srow(t(app.lang, "mtu"), "e.g. 1380", &app.s_mtu, Message::SMtu),
-            srow(t(app.lang, "dns"), "1.1.1.1, 8.8.8.8", &app.s_dns, Message::SDns),
-            srow(t(app.lang, "endpoint"), "203.0.113.5:51820", &app.s_ep, Message::SEp),
-            srow(t(app.lang, "exclude_routes"), "10.0.0.0/8, 192.168.0.0/16", &app.s_exclude, Message::SExclude),
-            text(t(app.lang, "split_hint")).size(11).color(muted_c()),
-            button(text(t(app.lang, "save")).size(13)).style(primary_btn).padding([8, 16]).on_press(Message::SaveSettings),
-        ].spacing(11)).padding(16).width(Length::Fill).style(card_style),
+        container(
+            column![
+                text(t(app.lang, "settings").to_uppercase()).size(11).color(p.secondary).font(bold()),
+                mode_row,
+                text(t(app.lang, "conn_mode_hint")).size(12).color(p.secondary),
+                srow(t(app.lang, "mtu"), "e.g. 1380", &app.s_mtu, Message::SMtu),
+                srow(t(app.lang, "dns"), "1.1.1.1, 8.8.8.8", &app.s_dns, Message::SDns),
+                srow(t(app.lang, "endpoint"), "203.0.113.5:51820", &app.s_ep, Message::SEp),
+                srow(t(app.lang, "exclude_routes"), "10.0.0.0/8, 192.168.0.0/16", &app.s_exclude, Message::SExclude),
+                text(t(app.lang, "split_hint")).size(12).color(p.secondary),
+                row![
+                    button(text(t(app.lang, "save")).size(14)).style(primary_btn).padding([8, 16]).on_press(Message::SaveSettings),
+                ],
+            ]
+            .spacing(12),
+        )
+        .padding(18)
+        .width(Length::Fill)
+        .style(card_style),
     );
 
-    container(vscroll(body)).padding(28).width(Length::Fill).into()
+    container(vscroll(body)).padding([24, 32]).width(Length::Fill).into()
 }
 
 /// The "exit node" card: explains + controls the two distinct exit concepts so the
@@ -1649,125 +1581,201 @@ fn detail(app: &App) -> Element<'_, Message> {
 /// default (you choose what is routed via AllowedIPs); it never routes 0.0.0.0/0
 /// by default and is not a public-exit VPN.
 fn exit_card<'a>(app: &App, net: &Net, full_tunnel: bool) -> Element<'a, Message> {
+    let p = pal();
     let mode = t(app.lang, if full_tunnel { "full_tunnel" } else { "split_tunnel" });
     let mut col = column![
-        text(t(app.lang, "exit_card_title").to_uppercase()).size(11).color(muted_c()).font(bold()),
+        text(t(app.lang, "exit_card_title").to_uppercase()).size(11).color(p.secondary).font(bold()),
         // The live mode is separate from the explicit consumer preference.
         row![
-            text(t(app.lang, "outbound_mode")).size(12).color(muted_c()).width(Length::Fixed(132.0)),
-            text(mode).size(13).color(text_c()),
+            text(t(app.lang, "outbound_mode")).size(13).color(p.secondary).width(Length::Fixed(140.0)),
+            text(mode).size(14).color(p.text),
         ]
-        .spacing(12),
+        .spacing(12)
+        .align_y(iced::Alignment::Center),
     ]
-    .spacing(11);
+    .spacing(10);
 
-    col = col.push(checkbox(t(app.lang, "use_exit"), !matches!(net.use_exit.as_str(), "" | "off")).on_toggle(Message::ToggleUseExit).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style));
-    col = col.push(text(t(app.lang, "use_exit_desc")).size(11).color(muted_c()));
-    col = col.push(checkbox(t(app.lang, "kill_switch"), net.kill_switch).on_toggle(Message::ToggleKillSwitch).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style));
-    col = col.push(text(t(app.lang, "kill_switch_desc")).size(11).color(muted_c()));
+    col = col.push(
+        checkbox(t(app.lang, "use_exit"), !matches!(net.use_exit.as_str(), "" | "off"))
+            .on_toggle(Message::ToggleUseExit)
+            .text_shaping(Shaping::Advanced)
+            .size(18)
+            .text_size(14)
+            .style(check_style),
+    );
+    col = col.push(text(t(app.lang, "use_exit_desc")).size(12).color(p.secondary));
+    col = col.push(
+        checkbox(t(app.lang, "kill_switch"), net.kill_switch)
+            .on_toggle(Message::ToggleKillSwitch)
+            .text_shaping(Shaping::Advanced)
+            .size(18)
+            .text_size(14)
+            .style(check_style),
+    );
+    col = col.push(text(t(app.lang, "kill_switch_desc")).size(12).color(p.secondary));
 
     // (2) the opt-in "be an exit for others" role — clearly scoped + explained.
     // Supported on Linux (iptables), Windows (WinNAT) and macOS (pf).
-    col = col.push(checkbox(t(app.lang, "be_exit"), net.exit_node).on_toggle(Message::ToggleExit).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style));
-    col = col.push(text(t(app.lang, "be_exit_desc")).size(11).color(muted_c()));
-    let _ = app;
-    container(col).padding(16).width(Length::Fill).style(card_style).into()
+    col = col.push(
+        checkbox(t(app.lang, "be_exit"), net.exit_node)
+            .on_toggle(Message::ToggleExit)
+            .text_shaping(Shaping::Advanced)
+            .size(18)
+            .text_size(14)
+            .style(check_style),
+    );
+    col = col.push(text(t(app.lang, "be_exit_desc")).size(12).color(p.secondary));
+    container(col).padding(18).width(Length::Fill).style(card_style).into()
 }
 
-/// One peer's card with a live online/offline status dot (#4): a peer is "online"
+/// One peer's card with a live online/offline RF status chip (#4): a peer is "online"
 /// when its last handshake was within 180s (WireGuard's keepalive window).
-fn peer_card<'a>(app: &App, p: &Peer) -> Element<'a, Message> {
+fn peer_card<'a>(app: &App, peer: &Peer) -> Element<'a, Message> {
+    let p = pal();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let online = p.last_handshake != 0 && now.saturating_sub(p.last_handshake) < 180;
-    let (dot, label, color) = if online {
-        ("●", t(app.lang, "online"), green_c())
+    let online = peer.last_handshake != 0 && now.saturating_sub(peer.last_handshake) < 180;
+    let status = if online {
+        status_chip(format!("● {}", t(app.lang, "online")), ChipTone::Success)
     } else {
-        ("○", t(app.lang, "offline"), muted_c())
+        status_chip(format!("○ {}", t(app.lang, "offline")), ChipTone::Neutral)
     };
-    let head = row![
-        text(t(app.lang, "peer").to_uppercase()).size(11).color(muted_c()).font(bold()),
+    let mut head = row![
+        text(t(app.lang, "peer").to_uppercase()).size(11).color(p.secondary).font(bold()),
         Space::with_width(Length::Fill),
-        text(dot).size(11).color(color),
-        text(label).size(11).color(color),
     ]
-    .spacing(7)
+    .spacing(8)
     .align_y(iced::Alignment::Center);
+    if !peer.transport.is_empty() {
+        let tone = if peer.transport.to_ascii_lowercase().contains("relay") {
+            ChipTone::Warning
+        } else {
+            ChipTone::Neutral
+        };
+        head = head.push(status_chip(peer.transport.clone(), tone));
+    }
+    head = head.push(status);
+
     let rows = vec![
-        (t(app.lang, "public_key"), short(&p.public_key)),
-        (t(app.lang, "endpoint"), if p.endpoint.is_empty() { "—".into() } else { format!("{}  ({})", p.endpoint, p.transport) }),
-        (t(app.lang, "allowed_ips"), if p.allowed_ips.is_empty() { "—".into() } else { p.allowed_ips.clone() }),
-        (t(app.lang, "latest_handshake"), ago(p.last_handshake, app.lang)),
-        (t(app.lang, "transfer"), format!("↓ {}  ↑ {}", human(p.rx), human(p.tx))),
+        (t(app.lang, "public_key"), short(&peer.public_key)),
+        (t(app.lang, "endpoint"), if peer.endpoint.is_empty() { "—".into() } else { peer.endpoint.clone() }),
+        (t(app.lang, "allowed_ips"), if peer.allowed_ips.is_empty() { "—".into() } else { peer.allowed_ips.clone() }),
+        (t(app.lang, "latest_handshake"), ago(peer.last_handshake, app.lang)),
+        (t(app.lang, "transfer"), format!("↓ {}  ↑ {}", human(peer.rx), human(peer.tx))),
     ];
-    let mut col = column![head].spacing(11);
+    let mut col = column![head].spacing(10);
     for (k, v) in rows {
         let f = vfont(&v);
         col = col.push(
             row![
-                text(k).size(12).color(muted_c()).width(Length::Fixed(132.0)),
-                text(v).size(13).font(f).color(text_c()),
+                text(k).size(13).color(p.secondary).width(Length::Fixed(140.0)),
+                text(v).size(14).font(f).color(p.text),
             ]
-            .spacing(12),
+            .spacing(12)
+            .align_y(iced::Alignment::Center),
         );
     }
-    container(col).padding(16).width(Length::Fill).style(card_style).into()
+    container(col).padding(18).width(Length::Fill).style(card_style).into()
 }
 
 /// #1 — the daemon isn't reachable: a centered card explaining why + a Start button
 /// (admin auth) so a fresh install can connect without dropping to a terminal.
 fn offline_card(app: &App) -> Element<'_, Message> {
-    let mut btn = button(text(if app.starting { t(app.lang, "starting") } else { t(app.lang, "start_daemon") }).size(13))
+    let p = pal();
+    let mut btn = button(text(if app.starting { t(app.lang, "starting") } else { t(app.lang, "start_daemon") }).size(14))
         .style(primary_btn)
         .padding([9, 18]);
     if !app.starting {
         btn = btn.on_press(Message::StartDaemon);
     }
     let mut col = column![
-        text(t(app.lang, "daemon_offline_title")).size(20).font(bold()).color(text_c()),
-        text(t(app.lang, "daemon_offline_body")).size(13).color(muted_c()),
+        text(t(app.lang, "daemon_offline_title")).size(20).font(bold()).color(p.text),
+        text(t(app.lang, "daemon_offline_body")).size(14).color(p.secondary),
         btn,
-        text(format!("{}: sudo fluxpeer up", t(app.lang, "daemon"))).size(11).font(ui_font()).color(muted_c()),
+        text(format!("{}: sudo fluxpeer up", t(app.lang, "daemon"))).size(12).font(ui_font()).color(p.control),
     ]
-    .spacing(16)
-    .max_width(440);
+    .spacing(14)
+    .max_width(420);
     if !app.msg.is_empty() && app.msg != "cancelled" {
-        col = col.push(text(app.msg.clone()).size(12).color(red_c()));
+        col = col.push(
+            container(text(app.msg.clone()).size(13).color(p.danger))
+                .padding([10, 12])
+                .width(Length::Fill)
+                .style(danger_notice_style),
+        );
     }
-    container(col).padding(40).center_x(Length::Fill).center_y(Length::Fill).into()
+    container(col).padding([48, 32]).center_x(Length::Fill).center_y(Length::Fill).into()
 }
 
 /// #6 — diagnostics pane: daemon reachability + the selected network's node log tail.
 fn diagnostics_view(app: &App) -> Element<'_, Message> {
-    let (ddot, dlabel, dcolor) = if app.offline {
-        ("○", t(app.lang, "unreachable"), red_c())
+    let p = pal();
+    let daemon_chip = if app.offline {
+        status_chip(format!("○ {}", t(app.lang, "unreachable")), ChipTone::Danger)
     } else {
-        ("●", t(app.lang, "reachable"), green_c())
+        status_chip(format!("● {}", t(app.lang, "reachable")), ChipTone::Success)
     };
     let head = row![
-        button(text(format!("‹ {}", t(app.lang, "networks_nav"))).size(12)).style(ghost_btn).padding([6, 10]).on_press(Message::GoTo(Route::Networks)),
-        text(t(app.lang, "diagnostics")).size(22).font(bold()).color(text_c()),
+        button(text(format!("‹ {}", t(app.lang, "networks_nav"))).size(13))
+            .style(ghost_btn)
+            .padding([6, 10])
+            .on_press(Message::GoTo(Route::Networks)),
+        text(t(app.lang, "diagnostics")).size(24).font(bold()).color(p.text),
+        daemon_chip,
         Space::with_width(Length::Fill),
-        button(text(t(app.lang, "refresh_logs")).size(12)).style(subtle_btn).padding([7, 14]).on_press(Message::LoadLogs),
+        button(text(t(app.lang, "refresh_logs")).size(13))
+            .style(quiet_btn)
+            .padding([7, 14])
+            .on_press(Message::LoadLogs),
     ]
     .spacing(10)
     .align_y(iced::Alignment::Center);
 
+    let up_n = app.nets.iter().filter(|n| n.up).count();
     let info = section(t(app.lang, "daemon"), vec![
-        ("Address".into(), app.addr.clone()),
-        (t(app.lang, "status"), format!("{ddot} {dlabel}")),
-        ("Token".into(), if app.token.is_empty() { "—".into() } else { format!("{}…", &app.token[..app.token.len().min(8)]) }),
-        (t(app.lang, "networks_nav"), format!("{} ({} up)", app.nets.len(), app.nets.iter().filter(|n| n.up).count())),
+        (t(app.lang, "daemon_address"), app.addr.clone()),
+        (t(app.lang, "status"), if app.offline { t(app.lang, "unreachable") } else { t(app.lang, "reachable") }),
+        (t(app.lang, "daemon_token"), if app.token.is_empty() { "—".into() } else { format!("{}…", &app.token[..app.token.len().min(8)]) }),
+        (t(app.lang, "networks_nav"), format!("{} ({} {})", app.nets.len(), up_n, t(app.lang, "up_count"))),
     ]);
-    // recolor the status line is overkill; the dot char conveys it.
-    let _ = dcolor;
+
+    // 3-mode RF segmented control: System / Light / Dark.
+    let mut seg_row = row![].spacing(2);
+    for mode in ThemeMode::ALL {
+        let active = app.theme_mode == mode;
+        let lbl = if active {
+            text(t(app.lang, mode.key())).size(13).font(bold())
+        } else {
+            text(t(app.lang, mode.key())).size(13)
+        };
+        seg_row = seg_row.push(
+            button(lbl)
+                .padding([5, 12])
+                .style(if active { segment_active_btn } else { segment_inactive_btn })
+                .on_press(Message::SetThemeMode(mode)),
+        );
+    }
+    let theme_picker = row![
+        text(t(app.lang, "theme")).size(13).color(p.secondary).width(Length::Fixed(140.0)),
+        container(seg_row).padding(2).style(segmented_track_style),
+    ]
+    .spacing(12)
+    .align_y(iced::Alignment::Center);
 
     // Preferences (moved out of the sidebar to declutter it).
-    let prefs = container(column![
-        text(t(app.lang, "preferences").to_uppercase()).size(11).color(muted_c()).font(bold()),
-        checkbox(t(app.lang, "dark_theme"), app.dark).on_toggle(|_| Message::ToggleTheme).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style),
-        checkbox(t(app.lang, "launch_at_login"), app.launch_login).on_toggle(Message::ToggleLaunchLogin).text_shaping(Shaping::Advanced).size(16).text_size(13).style(check_style),
-    ].spacing(12))
-    .padding(16)
+    let prefs = container(
+        column![
+            text(t(app.lang, "preferences").to_uppercase()).size(11).color(p.secondary).font(bold()),
+            theme_picker,
+            checkbox(t(app.lang, "launch_at_login"), app.launch_login)
+                .on_toggle(Message::ToggleLaunchLogin)
+                .text_shaping(Shaping::Advanced)
+                .size(18)
+                .text_size(14)
+                .style(check_style),
+        ]
+        .spacing(12),
+    )
+    .padding(18)
     .width(Length::Fill)
     .style(card_style);
 
@@ -1776,38 +1784,46 @@ fn diagnostics_view(app: &App) -> Element<'_, Message> {
         None => t(app.lang, "select_for_logs"),
     };
     let log_body: Element<'_, Message> = if app.selected.is_none() {
-        text(t(app.lang, "select_for_logs")).size(12).color(muted_c()).into()
+        text(t(app.lang, "select_for_logs")).size(13).color(p.secondary).into()
     } else if app.logs.trim().is_empty() {
-        text(t(app.lang, "no_logs")).size(12).color(muted_c()).into()
+        text(t(app.lang, "no_logs")).size(13).color(p.secondary).into()
     } else {
-        vscroll(text(app.logs.clone()).size(11).font(Font::MONOSPACE).color(text_c()))
+        vscroll(text(app.logs.clone()).size(12).font(Font::MONOSPACE).color(p.text))
     };
-    let log_card = container(column![text(log_title).size(12).color(muted_c()).font(bold()), log_body].spacing(10))
-        .padding(16)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(card_style);
+    let log_card = container(
+        column![
+            text(log_title).size(13).color(p.secondary).font(bold()),
+            log_body,
+        ]
+        .spacing(10),
+    )
+    .padding(18)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .style(card_style);
 
-    container(column![head, info, prefs, log_card].spacing(16))
-        .padding(28)
+    container(column![head, hr(), info, prefs, log_card].spacing(16))
+        .padding([24, 32])
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
 }
 
 fn section(title: String, rows: Vec<(String, String)>) -> Element<'static, Message> {
-    let mut col = column![text(title.to_uppercase()).size(11).color(muted_c()).font(bold())].spacing(11);
+    let p = pal();
+    let mut col = column![text(title.to_uppercase()).size(11).color(p.secondary).font(bold())].spacing(10);
     for (k, v) in rows {
         let f = vfont(&v);
         col = col.push(
             row![
-                text(k).size(12).color(muted_c()).width(Length::Fixed(132.0)),
-                text(v).size(13).font(f).color(text_c()),
+                text(k).size(13).color(p.secondary).width(Length::Fixed(140.0)),
+                text(v).size(14).font(f).color(p.text),
             ]
-            .spacing(12),
+            .spacing(12)
+            .align_y(iced::Alignment::Center),
         );
     }
-    container(col).padding(16).width(Length::Fill).style(card_style).into()
+    container(col).padding(18).width(Length::Fill).style(card_style).into()
 }
 
 fn short(key: &str) -> String {
@@ -1991,7 +2007,25 @@ mod exit_tests {
             s_mtu: String::new(), s_dns: String::new(), s_ep: String::new(), s_exclude: String::new(), editing: None,
             editor: text_editor::Content::new(), importing: None, tray_sig: String::new(), logo: None, route: Route::default(),
             offline: false, starting: false, confirm_leave: None, logs: String::new(), logs_iface: None, launch_login: false,
-            dark: false, quit: quit::QuitState::default(), adding: false, update_avail: None }
+            theme_mode: ThemeMode::Light, dark: false, quit: quit::QuitState::default(), adding: false, update_avail: None }
+    }
+
+    #[test]
+    fn theme_mode_and_multilingual_views_render_cleanly() {
+        let mut app = fixture_app();
+        app.nets.push(Net { iface: "fp0".into(), control: "https://ctrl.example".into(), up: true, ..Default::default() });
+        app.selected = Some("fp0".into());
+        for mode in ThemeMode::ALL {
+            let _ = update(&mut app, Message::SetThemeMode(mode));
+            assert_eq!(app.theme_mode, mode);
+            for lang in [Lang::En, Lang::Zh, Lang::Ka, Lang::Ar] {
+                app.lang = lang;
+                app.route = Route::Networks;
+                let _ = view(&app);
+                app.route = Route::Diagnostics;
+                let _ = view(&app);
+            }
+        }
     }
 
     #[test]
