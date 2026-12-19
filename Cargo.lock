@@ -1302,13 +1302,15 @@ dependencies = [
 [[package]]
 name = "fluxpeer-sdk"
 version = "0.9.0-beta.3"
-source = "git+https://github.com/fluxpeer/fluxpeer?branch=next#f007db871729c6e966981693f976f1f4f3621551"
+source = "git+https://github.com/fluxpeer/fluxpeer?branch=next#94c57b028d82d098298704d2c1814b2ee23167c4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "fp-crypto",
+ "fp-protocol",
  "hex",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
 ]
@@ -1398,10 +1400,20 @@ dependencies = [
 [[package]]
 name = "fp-crypto"
 version = "1.0.3"
-source = "git+https://github.com/fluxpeer/fluxpeer?branch=next#f007db871729c6e966981693f976f1f4f3621551"
+source = "git+https://github.com/fluxpeer/fluxpeer?branch=next#94c57b028d82d098298704d2c1814b2ee23167c4"
 dependencies = [
+ "fp-protocol",
  "thiserror 2.0.21",
  "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
+name = "fp-protocol"
+version = "0.1.0"
+source = "git+https://github.com/fluxpeer/fluxpeer?branch=next#94c57b028d82d098298704d2c1814b2ee23167c4"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

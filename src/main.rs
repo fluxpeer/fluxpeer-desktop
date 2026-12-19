@@ -425,6 +425,27 @@ struct Iface {
     public_key: String,
     listen_port: u64,
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct DaemonCapabilities {
+    legacy_daemon: bool,
+    schema_version: u32,
+    relay_protocol_version: u32,
+    tls_providers: Vec<String>,
+    tls_hybrid_groups: Vec<String>,
+    tls_hybrid_compiled: bool,
+    peer_hybrid_carriers: Vec<String>,
+    supports_security_floor: bool,
+}
+
+impl DaemonCapabilities {
+    fn legacy() -> Self {
+        Self {
+            legacy_daemon: true,
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 struct Peer {
     public_key: String,
@@ -434,6 +455,9 @@ struct Peer {
     last_handshake: u64,
     rx: u64,
     tx: u64,
+    security_state: Option<String>,
+    security_reason: Option<String>,
+    relay_link_security: Option<String>,
 }
 #[derive(Clone, Debug, Default)]
 struct Status {
@@ -444,6 +468,8 @@ struct Status {
 struct Snapshot {
     nets: Vec<Net>,
     status: Vec<(String, Status)>,
+    status_error: Option<String>,
+    capabilities: Option<DaemonCapabilities>,
 }
 
 struct App {
@@ -456,6 +482,8 @@ struct App {
     join_input: String,
     msg: String,
     action_error: Option<String>,
+    status_error: Option<String>,
+    capabilities: Option<DaemonCapabilities>,
     prev: std::collections::HashMap<String, (u64, u64, std::time::Instant)>,
     rate: std::collections::HashMap<String, (f64, f64)>,
     s_mtu: String,
@@ -488,6 +516,7 @@ struct ImportForm {
     net_name: String,           // default network name (the [Interface] comment / file)
     peers: usize,               // peer count, for the summary line
     devices: Vec<Value>,        // already-built import device list (sent verbatim)
+    warnings: Vec<String>,      // non-fatal import warnings (e.g. stripped PresharedKey)
     server: String,             // control-server URL (input)
     password: String,           // admin password (input)
     network: String,            // target network id; blank = create a new one
@@ -583,6 +612,8 @@ fn boot() -> (App, Task<Message>) {
         join_input: String::new(),
         msg: String::new(),
         action_error: None,
+        status_error: None,
+        capabilities: None,
         prev: std::collections::HashMap::new(),
         rate: std::collections::HashMap::new(),
         s_mtu: String::new(),
@@ -682,6 +713,10 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
         Message::Loaded(Ok(snap)) => {
             app.nets = snap.nets;
             app.status = snap.status.into_iter().collect();
+            app.status_error = snap.status_error;
+            if snap.capabilities.is_some() {
+                app.capabilities = snap.capabilities;
+            }
             if app.selected.is_none() || !app.nets.iter().any(|n| Some(&n.iface) == app.selected.as_ref()) {
                 app.selected = app.nets.first().map(|n| n.iface.clone());
             }
@@ -780,7 +815,7 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
                     Ok(conf) => {
                         let net_name = conf.interface.name.clone().unwrap_or_else(|| "imported".into());
                         match fluxpeer_sdk::build_import_devices(&conf, &net_name, false) {
-                            Ok((devices, _warnings)) => {
+                            Ok((devices, warnings)) => {
                                 // Prefill the control-server from a network we already know.
                                 let server = app.nets.iter().map(|n| n.control.clone()).find(|s| !s.is_empty()).unwrap_or_default();
                                 app.msg.clear();
@@ -788,6 +823,7 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
                                     net_name,
                                     peers: conf.peers.len(),
                                     devices,
+                                    warnings,
                                     server,
                                     password: String::new(),
                                     network: String::new(),
@@ -1159,6 +1195,15 @@ fn view(app: &App) -> Element<'_, Message> {
         .style(warn_style);
         root = root.push(notice);
     }
+    if let Some(error) = &app.status_error {
+        let notice = container(
+            text(format!("status unavailable: {error}")).size(13).color(p.text).width(Length::Fill),
+        )
+        .padding([10, 16])
+        .width(Length::Fill)
+        .style(warn_style);
+        root = root.push(notice);
+    }
     root.push(content).into()
 }
 
@@ -1260,17 +1305,32 @@ fn import_view(app: &App) -> Element<'_, Message> {
     let mut col = column![
         text(t(app.lang, "import_wg_title")).size(20).font(bold()).color(p.text),
         text(summary).size(13).color(p.secondary),
-        text_input(&s_server, &f.server).on_input(Message::ImpServer).size(14).padding([9, 12]).style(input_style),
-        text_input(&s_pw, &f.password).on_input(Message::ImpPassword).secure(true).size(14).padding([9, 12]).style(input_style),
-        text_input(&s_net, &f.network).on_input(Message::ImpNetwork).size(14).padding([9, 12]).style(input_style),
-        row![
-            button(text(t(app.lang, "do_import")).size(14)).style(primary_btn).padding([8, 16]).on_press(Message::ImpSubmit),
-            button(text(t(app.lang, "cancel")).size(14)).style(secondary_btn).padding([8, 16]).on_press(Message::ImpCancel),
-        ]
-        .spacing(8),
     ]
     .spacing(14)
     .max_width(560);
+    if !f.warnings.is_empty() {
+        let mut warn_col = column![].spacing(4);
+        for w in &f.warnings {
+            warn_col = warn_col.push(text(w.clone()).size(12).color(p.text));
+        }
+        col = col.push(
+            container(warn_col)
+                .padding([10, 12])
+                .width(Length::Fill)
+                .style(warn_style),
+        );
+    }
+    col = col
+        .push(text_input(&s_server, &f.server).on_input(Message::ImpServer).size(14).padding([9, 12]).style(input_style))
+        .push(text_input(&s_pw, &f.password).on_input(Message::ImpPassword).secure(true).size(14).padding([9, 12]).style(input_style))
+        .push(text_input(&s_net, &f.network).on_input(Message::ImpNetwork).size(14).padding([9, 12]).style(input_style))
+        .push(
+            row![
+                button(text(t(app.lang, "do_import")).size(14)).style(primary_btn).padding([8, 16]).on_press(Message::ImpSubmit),
+                button(text(t(app.lang, "cancel")).size(14)).style(secondary_btn).padding([8, 16]).on_press(Message::ImpCancel),
+            ]
+            .spacing(8),
+        );
     if !app.msg.is_empty() {
         col = col.push(text(app.msg.clone()).size(13).color(p.secondary));
     }
@@ -1653,15 +1713,31 @@ fn peer_card<'a>(app: &App, peer: &Peer) -> Element<'a, Message> {
         };
         head = head.push(status_chip(peer.transport.clone(), tone));
     }
+    if let Some(sec_state) = &peer.security_state {
+        let tone = match sec_state.as_str() {
+            "blocked" => ChipTone::Warning,
+            "hybrid-active" => ChipTone::Success,
+            _ => ChipTone::Neutral,
+        };
+        head = head.push(status_chip(format!("peer:{sec_state}"), tone));
+    }
+    if let Some(relay_sec) = &peer.relay_link_security {
+        head = head.push(status_chip(format!("relay:{relay_sec}"), ChipTone::Neutral));
+    }
     head = head.push(status);
 
-    let rows = vec![
+    let mut rows = vec![
         (t(app.lang, "public_key"), short(&peer.public_key)),
         (t(app.lang, "endpoint"), if peer.endpoint.is_empty() { "—".into() } else { peer.endpoint.clone() }),
         (t(app.lang, "allowed_ips"), if peer.allowed_ips.is_empty() { "—".into() } else { peer.allowed_ips.clone() }),
         (t(app.lang, "latest_handshake"), ago(peer.last_handshake, app.lang)),
         (t(app.lang, "transfer"), format!("↓ {}  ↑ {}", human(peer.rx), human(peer.tx))),
     ];
+    if let Some(reason) = &peer.security_reason
+        && !reason.is_empty()
+    {
+        rows.push(("Security Reason".into(), reason.clone()));
+    }
     let mut col = column![head].spacing(10);
     for (k, v) in rows {
         let f = vfont(&v);
@@ -1922,6 +1998,57 @@ async fn daemon_action(addr: String, token: String, body: Value) -> Result<Strin
     }
 }
 
+fn parse_capabilities_response(resp: Result<Value, String>) -> Option<DaemonCapabilities> {
+    let v = resp.ok()?;
+    if let Some(err) = v.get("error").and_then(|x| x.as_str()) {
+        if err.contains("unknown cmd") {
+            return Some(DaemonCapabilities::legacy());
+        }
+        return None;
+    }
+    let str_list = |key: &str| {
+        v.get(key)
+            .and_then(|a| a.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    Some(DaemonCapabilities {
+        legacy_daemon: false,
+        schema_version: v["schema_version"].as_u64().unwrap_or(0) as u32,
+        relay_protocol_version: v["relay_protocol_version"].as_u64().unwrap_or(0) as u32,
+        tls_providers: str_list("tls_providers"),
+        tls_hybrid_groups: str_list("tls_hybrid_groups"),
+        tls_hybrid_compiled: v["tls_hybrid_compiled"].as_bool().unwrap_or(false),
+        peer_hybrid_carriers: str_list("peer_hybrid_carriers"),
+        supports_security_floor: v["supports_security_floor"].as_bool().unwrap_or(false),
+    })
+}
+
+#[cfg(test)]
+fn security_floor_request(
+    caps: Option<&DaemonCapabilities>,
+    iface: Option<&str>,
+    floor: Value,
+) -> Result<Value, String> {
+    let Some(caps) = caps else {
+        return Err("daemon capabilities unknown; cannot write security floor safely".into());
+    };
+    if caps.legacy_daemon || !caps.supports_security_floor {
+        return Err("daemon does not support local security floor; upgrade fluxpeer daemon first".into());
+    }
+    let iface = iface.ok_or_else(|| "no network selected".to_string())?;
+    Ok(json!({
+        "cmd": "set_security_floor",
+        "iface": iface,
+        "security_floor": floor,
+    }))
+}
+
 async fn load(addr: String, token: String) -> Result<Snapshot, String> {
     if token.is_empty() {
         return Err("no daemon token (set FLUXPEER_DAEMON_TOKEN)".into());
@@ -1930,7 +2057,21 @@ async fn load(addr: String, token: String) -> Result<Snapshot, String> {
     if let Some(e) = nets_v.get("error").and_then(|x| x.as_str()) {
         return Err(e.to_string());
     }
-    let status_v = daemon_call(addr, token, json!({"cmd": "status"})).await.unwrap_or_else(|_| json!([]));
+    let (status_v, status_err) = match daemon_call(addr.clone(), token.clone(), json!({"cmd": "status"})).await {
+        Ok(v) => {
+            if let Some(e) = v.get("error").and_then(|x| x.as_str()) {
+                (json!([]), Some(e.to_string()))
+            } else if v.is_array() {
+                (v, None)
+            } else {
+                (json!([]), Some("invalid status payload from daemon".into()))
+            }
+        }
+        Err(e) => (json!([]), Some(e)),
+    };
+    let capabilities = parse_capabilities_response(
+        daemon_call(addr, token, json!({"cmd": "capabilities"})).await,
+    );
     let nets = nets_v
         .as_array()
         .map(|a| {
@@ -1964,14 +2105,32 @@ async fn load(addr: String, token: String) -> Result<Snapshot, String> {
                 .as_array()
                 .map(|ps| {
                     ps.iter()
-                        .map(|p| Peer {
-                            public_key: p["public_key"].as_str().unwrap_or("").to_string(),
-                            endpoint: p["endpoint"].as_str().unwrap_or("").to_string(),
-                            allowed_ips: p["allowed_ips"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
-                            transport: p["transport"].as_str().unwrap_or("").to_string(),
-                            last_handshake: p["last_handshake_unix"].as_u64().unwrap_or(0),
-                            rx: p["rx_bytes"].as_u64().unwrap_or(0),
-                            tx: p["tx_bytes"].as_u64().unwrap_or(0),
+                        .map(|p| {
+                            let sec = p.get("security");
+                            Peer {
+                                public_key: p["public_key"].as_str().unwrap_or("").to_string(),
+                                endpoint: p["endpoint"].as_str().unwrap_or("").to_string(),
+                                allowed_ips: p["allowed_ips"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+                                transport: p["transport"].as_str().unwrap_or("").to_string(),
+                                last_handshake: p["last_handshake_unix"].as_u64().unwrap_or(0),
+                                rx: p["rx_bytes"].as_u64().unwrap_or(0),
+                                tx: p["tx_bytes"].as_u64().unwrap_or(0),
+                                security_state: sec
+                                    .and_then(|s| s.get("peer_confidentiality"))
+                                    .and_then(|c| c.get("state"))
+                                    .and_then(Value::as_str)
+                                    .map(String::from),
+                                security_reason: sec
+                                    .and_then(|s| s.get("peer_confidentiality"))
+                                    .and_then(|c| c.get("reason"))
+                                    .and_then(Value::as_str)
+                                    .map(String::from),
+                                relay_link_security: sec
+                                    .and_then(|s| s.get("relay_link"))
+                                    .and_then(|r| r.get("state"))
+                                    .and_then(Value::as_str)
+                                    .map(String::from),
+                            }
                         })
                         .collect()
                 })
@@ -1979,7 +2138,12 @@ async fn load(addr: String, token: String) -> Result<Snapshot, String> {
             status.push((name, Status { iface, peers }));
         }
     }
-    Ok(Snapshot { nets, status })
+    Ok(Snapshot {
+        nets,
+        status,
+        status_error: status_err,
+        capabilities,
+    })
 }
 
 // Startup failures are strings; a running engine reports structured ApplyError.
@@ -2003,7 +2167,7 @@ mod exit_tests {
 
     fn fixture_app() -> App {
         App { addr: String::new(), token: String::new(), lang: Lang::En, nets: vec![], status: Default::default(), selected: None,
-            join_input: String::new(), msg: String::new(), action_error: None, prev: Default::default(), rate: Default::default(),
+            join_input: String::new(), msg: String::new(), action_error: None, status_error: None, capabilities: None, prev: Default::default(), rate: Default::default(),
             s_mtu: String::new(), s_dns: String::new(), s_ep: String::new(), s_exclude: String::new(), editing: None,
             editor: text_editor::Content::new(), importing: None, tray_sig: String::new(), logo: None, route: Route::default(),
             offline: false, starting: false, confirm_leave: None, logs: String::new(), logs_iface: None, launch_login: false,
@@ -2088,6 +2252,112 @@ mod exit_tests {
     fn consumer_toggle_only_sets_use_exit_for_selected_network() {
         assert_eq!(use_exit_settings(Some("fp0"), true), Some(json!({"cmd": "settings", "iface": "fp0", "use_exit": "auto"})));
         assert_eq!(use_exit_settings(Some("fp1"), false), Some(json!({"cmd": "settings", "iface": "fp1", "use_exit": "off"})));
+    }
+
+    #[test]
+    fn load_surfaces_status_error_and_handles_legacy_or_modern_capabilities() {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+            // 1. Legacy daemon: status returns error, capabilities returns unknown cmd.
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server = tokio::spawn(async move {
+                for _ in 0..3 {
+                    let mut reader = BufReader::new(listener.accept().await.unwrap().0);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    let req: Value = serde_json::from_str(&line).unwrap();
+                    let reply = match req["cmd"].as_str().unwrap() {
+                        "networks" => json!([{"iface": "fp0", "control_server": "https://ctrl.example", "up": true}]),
+                        "status" => json!({"error": "status socket unreachable"}),
+                        "capabilities" => json!({"error": "unknown cmd: capabilities"}),
+                        other => panic!("unexpected cmd: {other}"),
+                    };
+                    reader.into_inner().write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                }
+            });
+
+            let snap = load(addr, "tok".into()).await.unwrap();
+            assert_eq!(snap.status_error.as_deref(), Some("status socket unreachable"));
+            let caps = snap.capabilities.expect("legacy capabilities parsed");
+            assert!(caps.legacy_daemon);
+            assert!(!caps.supports_security_floor);
+            assert!(security_floor_request(Some(&caps), Some("fp0"), json!({})).is_err());
+            server.await.unwrap();
+
+            // 2. Modern daemon: status includes peer security snapshot, capabilities advertises floor support.
+            let listener2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr2 = listener2.local_addr().unwrap().to_string();
+            let server2 = tokio::spawn(async move {
+                for _ in 0..3 {
+                    let mut reader = BufReader::new(listener2.accept().await.unwrap().0);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).await.unwrap();
+                    let req: Value = serde_json::from_str(&line).unwrap();
+                    let reply = match req["cmd"].as_str().unwrap() {
+                        "networks" => json!([{"iface": "fp0", "control_server": "https://ctrl.example", "up": true}]),
+                        "status" => json!([{
+                            "interface": {"name": "fp0", "address": "10.0.0.1/24", "public_key": "aa", "listen_port": 51820},
+                            "peers": [{
+                                "public_key": "bb",
+                                "endpoint": "1.2.3.4:51820",
+                                "allowed_ips": ["10.0.0.2/32"],
+                                "transport": "relay-anytls",
+                                "last_handshake_unix": 1700000000,
+                                "rx_bytes": 100,
+                                "tx_bytes": 200,
+                                "security": {
+                                    "peer_confidentiality": {"state": "blocked", "reason": "peer_hybrid_unsupported"},
+                                    "relay_link": {"state": "hybrid-active"}
+                                }
+                            }]
+                        }]),
+                        "capabilities" => json!({
+                            "schema_version": 1,
+                            "relay_protocol_version": 2,
+                            "tls_providers": ["ring"],
+                            "tls_hybrid_groups": [],
+                            "tls_hybrid_compiled": false,
+                            "peer_hybrid_carriers": [],
+                            "supports_security_floor": true
+                        }),
+                        other => panic!("unexpected cmd: {other}"),
+                    };
+                    reader.into_inner().write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+                }
+            });
+
+            let snap2 = load(addr2, "tok".into()).await.unwrap();
+            assert!(snap2.status_error.is_none());
+            let caps2 = snap2.capabilities.expect("modern capabilities parsed");
+            assert!(!caps2.legacy_daemon);
+            assert!(caps2.supports_security_floor);
+            assert_eq!(caps2.relay_protocol_version, 2);
+            assert!(caps2.peer_hybrid_carriers.is_empty());
+            assert!(security_floor_request(Some(&caps2), Some("fp0"), json!({"peer_confidentiality": "hybrid-preferred"})).is_ok());
+            let peer = &snap2.status[0].1.peers[0];
+            assert_eq!(peer.security_state.as_deref(), Some("blocked"));
+            assert_eq!(peer.security_reason.as_deref(), Some("peer_hybrid_unsupported"));
+            assert_eq!(peer.relay_link_security.as_deref(), Some("hybrid-active"));
+            server2.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn wg_import_surfaces_preshared_key_warning_in_form_without_leaking_secret() {
+        let secret_psk = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+        let wg_text = format!(
+            "[Interface]\nPrivateKey = AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=\nAddress = 10.0.0.1/24\n\n[Peer]\nPublicKey = AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=\nPresharedKey = {secret_psk}\nAllowedIPs = 10.0.0.2/32\n"
+        );
+        let mut app = fixture_app();
+        let _ = update(&mut app, Message::Imported(Some(wg_text)));
+        let form = app.importing.as_ref().unwrap_or_else(|| panic!("import form did not open; msg={}", app.msg));
+        assert!(!form.warnings.is_empty(), "PresharedKey warning must be preserved");
+        for w in &form.warnings {
+            assert!(!w.contains(secret_psk), "warning must never leak PresharedKey value");
+        }
+        let _ = view(&app);
     }
 }
 
