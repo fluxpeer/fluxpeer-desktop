@@ -2,7 +2,7 @@
 ; Bundles both fluxpeer-desktop.exe (GUI) and fluxpeer.exe (daemon/CLI).
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.9.0-beta.2"
+  #define MyAppVersion "0.9.5-beta.1"
 #endif
 #ifndef StageDir
   #define StageDir "."
