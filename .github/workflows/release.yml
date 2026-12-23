@@ -19,20 +19,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            daemon_target: aarch64-apple-darwin
+          - name: apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            daemon_targets: aarch64-apple-darwin,x86_64-apple-darwin
             os: macos-latest
             kind: macos
-          - target: x86_64-apple-darwin
-            daemon_target: x86_64-apple-darwin
-            os: macos-latest
-            kind: macos
-          - target: x86_64-pc-windows-msvc
-            daemon_target: x86_64-pc-windows-msvc
+          - name: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
+            daemon_targets: x86_64-pc-windows-msvc
             os: windows-latest
             kind: windows
-          - target: x86_64-unknown-linux-gnu
-            daemon_target: x86_64-unknown-linux-musl
+          - name: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
+            daemon_targets: x86_64-unknown-linux-musl
             os: ubuntu-latest
             kind: linux
 
@@ -42,7 +41,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
 
       - name: Install Linux GUI dependencies
         if: runner.os == 'Linux'
@@ -51,16 +50,27 @@ jobs:
           sudo apt-get install -y pkg-config libgtk-3-dev libayatana-appindicator3-dev libxdo-dev libasound2-dev
 
       - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra TARGETS <<< "${{ matrix.targets }}"
+          for target in "${TARGETS[@]}"; do
+            cargo build --release --target "${target}"
+          done
 
       - name: Fetch bundled fluxpeer daemon binary (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          mkdir -p bundled-daemon
-          python3 - "${{ matrix.daemon_target }}" << 'PY'
+          set -euo pipefail
+          IFS=',' read -ra DAEMON_TARGETS <<< "${{ matrix.daemon_targets }}"
+          for daemon_target in "${DAEMON_TARGETS[@]}"; do
+            OUT_DIR="bundled-daemon/${daemon_target}"
+            rm -rf "${OUT_DIR}"
+            mkdir -p "${OUT_DIR}"
+            python3 - "${daemon_target}" "${OUT_DIR}" << 'PY'
           import hashlib, json, os, sys, tarfile, urllib.request
-          target = sys.argv[1]
+          target, out_dir = sys.argv[1], sys.argv[2]
           manifest_url = "https://raw.githubusercontent.com/fluxpeer/fluxpeer/next/releases.json"
           data = json.loads(urllib.request.urlopen(manifest_url, timeout=30).read())
           ch = data["channels"].get("beta") or data["channels"].get("stable")
@@ -68,18 +78,20 @@ jobs:
           blob = urllib.request.urlopen(asset["url"], timeout=120).read()
           actual = hashlib.sha256(blob).hexdigest()
           assert actual == asset["sha256"], f"SHA256 mismatch: {actual} != {asset['sha256']}"
-          archive = "bundled-daemon/fluxpeer.tar.gz"
+          archive = os.path.join(out_dir, "fluxpeer.tar.gz")
           open(archive, "wb").write(blob)
+          bin_path = os.path.join(out_dir, "fluxpeer")
           with tarfile.open(archive, "r:gz") as tf:
               for m in tf.getmembers():
                   if os.path.basename(m.name) == "fluxpeer" and m.isfile():
-                      with tf.extractfile(m) as src, open("bundled-daemon/fluxpeer", "wb") as dst:
+                      with tf.extractfile(m) as src, open(bin_path, "wb") as dst:
                           dst.write(src.read())
-                      os.chmod("bundled-daemon/fluxpeer", 0o755)
+                      os.chmod(bin_path, 0o755)
                       break
-          assert os.path.exists("bundled-daemon/fluxpeer"), "fluxpeer binary missing in archive"
+          assert os.path.exists(bin_path), "fluxpeer binary missing in archive"
           print(f"Bundled fluxpeer {ch['cli']['tag']} ({target}) verified: {actual}")
           PY
+          done
 
       - name: Fetch bundled fluxpeer daemon binary (Windows)
         if: runner.os == 'Windows'
@@ -88,7 +100,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path bundled-daemon | Out-Null
           $manifest = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/fluxpeer/fluxpeer/next/releases.json"
           $ch = if ($manifest.channels.beta) { $manifest.channels.beta } else { $manifest.channels.stable }
-          $asset = $ch.cli.assets."${{ matrix.daemon_target }}"
+          $asset = $ch.cli.assets."${{ matrix.daemon_targets }}"
           $zip = "bundled-daemon\fluxpeer.zip"
           Invoke-WebRequest -UseBasicParsing -Uri $asset.url -OutFile $zip
           $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLower()
@@ -103,34 +115,50 @@ jobs:
         if: matrix.kind == 'macos'
         shell: bash
         run: |
+          set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag }}"
           fi
           VER="${TAG#v}"
-          STAGE="fluxpeer-desktop-${TAG}-${{ matrix.target }}"
+          IFS=',' read -ra TARGETS <<< "${{ matrix.targets }}"
+          for target in "${TARGETS[@]}"; do
+            GUI_BIN="target/${target}/release/fluxpeer-desktop"
+            DAEMON_BIN="bundled-daemon/${target}/fluxpeer"
+            for bin in "${GUI_BIN}" "${DAEMON_BIN}"; do
+              ARCH_INFO="$(file -b "${bin}")"
+              echo "Mach-O check (${target}): ${bin} -> ${ARCH_INFO}"
+              case "${target}" in
+                aarch64-apple-darwin) echo "${ARCH_INFO}" | grep -q "arm64" ;;
+                x86_64-apple-darwin)  echo "${ARCH_INFO}" | grep -q "x86_64" ;;
+              esac
+            done
 
-          # 1. Build Fluxpeer.app bundle (GUI + bundled daemon)
-          APP="dmg-root/Fluxpeer.app"
-          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
-          cp "target/${{ matrix.target }}/release/fluxpeer-desktop" "${APP}/Contents/MacOS/fluxpeer-desktop"
-          cp "bundled-daemon/fluxpeer" "${APP}/Contents/MacOS/fluxpeer"
-          chmod +x "${APP}/Contents/MacOS/fluxpeer-desktop" "${APP}/Contents/MacOS/fluxpeer"
-          sed "s/__VERSION__/${VER}/g" packaging/macos/Info.plist > "${APP}/Contents/Info.plist"
+            STAGE="fluxpeer-desktop-${TAG}-${target}"
+            rm -rf dmg-root "${STAGE}"
 
-          # Post-D-U-N-S signing & notarization hook (activates once secrets are configured):
-          # codesign --force --deep --options runtime --sign "$APPLE_SIGNING_IDENTITY" "${APP}"
-          # xcrun notarytool submit "${STAGE}.dmg" ... && xcrun stapler staple "${STAGE}.dmg"
+            # 1. Build Fluxpeer.app bundle (GUI + bundled daemon)
+            APP="dmg-root/Fluxpeer.app"
+            mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources"
+            cp "${GUI_BIN}" "${APP}/Contents/MacOS/fluxpeer-desktop"
+            cp "${DAEMON_BIN}" "${APP}/Contents/MacOS/fluxpeer"
+            chmod +x "${APP}/Contents/MacOS/fluxpeer-desktop" "${APP}/Contents/MacOS/fluxpeer"
+            sed "s/__VERSION__/${VER}/g" packaging/macos/Info.plist > "${APP}/Contents/Info.plist"
 
-          ln -s /Applications dmg-root/Applications
-          hdiutil create -volname "Fluxpeer ${TAG}" -srcfolder dmg-root -ov -format UDZO "${STAGE}.dmg"
+            # Post-D-U-N-S signing & notarization hook (activates once secrets are configured):
+            # codesign --force --deep --options runtime --sign "$APPLE_SIGNING_IDENTITY" "${APP}"
+            # xcrun notarytool submit "${STAGE}.dmg" ... && xcrun stapler staple "${STAGE}.dmg"
 
-          # 2. Portable tar.gz archive (GUI + bundled daemon)
-          mkdir -p "${STAGE}"
-          cp "target/${{ matrix.target }}/release/fluxpeer-desktop" "${STAGE}/"
-          cp "bundled-daemon/fluxpeer" "${STAGE}/"
-          cp LICENSE README.md "${STAGE}/"
-          tar -czf "${STAGE}.tar.gz" "${STAGE}"
+            ln -s /Applications dmg-root/Applications
+            hdiutil create -volname "Fluxpeer ${TAG}" -srcfolder dmg-root -ov -format UDZO "${STAGE}.dmg"
+
+            # 2. Portable tar.gz archive (GUI + bundled daemon)
+            mkdir -p "${STAGE}"
+            cp "${GUI_BIN}" "${STAGE}/"
+            cp "${DAEMON_BIN}" "${STAGE}/"
+            cp LICENSE README.md "${STAGE}/"
+            tar -czf "${STAGE}.tar.gz" "${STAGE}"
+          done
 
       - name: Package Windows setup.exe and .zip
         if: matrix.kind == 'windows'
@@ -141,9 +169,10 @@ jobs:
             $tag = "${{ inputs.tag }}"
           }
           $ver = $tag.TrimStart("v")
-          $stage = "fluxpeer-desktop-$tag-${{ matrix.target }}"
+          $target = "${{ matrix.targets }}"
+          $stage = "fluxpeer-desktop-$tag-$target"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/fluxpeer-desktop.exe" "$stage/"
+          Copy-Item "target/$target/release/fluxpeer-desktop.exe" "$stage/"
           Copy-Item "bundled-daemon/fluxpeer.exe" "$stage/"
           Copy-Item LICENSE, README.md "$stage/"
           Compress-Archive -Path $stage -DestinationPath "$stage.zip" -Force
@@ -162,29 +191,33 @@ jobs:
         if: matrix.kind == 'linux'
         shell: bash
         run: |
+          set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ inputs.tag }}"
           fi
-          STAGE="fluxpeer-desktop-${TAG}-${{ matrix.target }}"
+          TARGET="${{ matrix.targets }}"
+          DAEMON_BIN="bundled-daemon/${{ matrix.daemon_targets }}/fluxpeer"
+          STAGE="fluxpeer-desktop-${TAG}-${TARGET}"
+          rm -rf "${STAGE}"
           mkdir -p "${STAGE}"
-          cp "target/${{ matrix.target }}/release/fluxpeer-desktop" "${STAGE}/"
-          cp "bundled-daemon/fluxpeer" "${STAGE}/"
+          cp "target/${TARGET}/release/fluxpeer-desktop" "${STAGE}/"
+          cp "${DAEMON_BIN}" "${STAGE}/"
           cp LICENSE README.md "${STAGE}/"
           tar -czf "${STAGE}.tar.gz" "${STAGE}"
 
           NFPM_VER="2.41.2"
           curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_x86_64.tar.gz" | tar -xz nfpm
           export NFPM_VERSION="${TAG#v}"
-          export NFPM_GUI_BIN="target/${{ matrix.target }}/release/fluxpeer-desktop"
-          export NFPM_DAEMON_BIN="bundled-daemon/fluxpeer"
+          export NFPM_GUI_BIN="target/${TARGET}/release/fluxpeer-desktop"
+          export NFPM_DAEMON_BIN="${DAEMON_BIN}"
           envsubst < packaging/linux/nfpm.yaml > nfpm.rendered.yaml
           ./nfpm package --config nfpm.rendered.yaml --packager deb --target .
           ./nfpm package --config nfpm.rendered.yaml --packager rpm --target .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: fluxpeer-desktop-${{ matrix.target }}
+          name: fluxpeer-desktop-${{ matrix.name }}
           path: |
             fluxpeer-desktop-*.tar.gz
             fluxpeer-desktop-*.dmg
